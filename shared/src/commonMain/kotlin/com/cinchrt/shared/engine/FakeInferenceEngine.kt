@@ -1,0 +1,359 @@
+package com.cinchrt.shared.engine
+
+import com.cinchrt.shared.model.FallbackAttempt
+import com.cinchrt.shared.model.GenerationTelemetry
+import com.cinchrt.shared.model.HardwareBackend
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
+
+/**
+ * Deterministic configuration for [FakeBackendEngineFactory] and [FakeInferenceEngine].
+ */
+data class FakeInferenceConfig(
+    val scriptedResponses: Map<String, List<String>> = emptyMap(),
+    val promptMatcher: ((String) -> List<String>?)? = null,
+    val defaultTokens: List<String> = listOf("Hello", " from", " CinchRT", "."),
+    val ttftMs: Long = 10L,
+    val perTokenDelayMs: Long = 5L,
+    val openDelayMs: Long = 0L,
+    val closeDelayMs: Long = 0L,
+    val prefillTokensOverride: Int? = null,
+    val peakMemoryMb: Long = 1024L,
+    val peakMemoryByBackend: Map<HardwareBackend, Long> = emptyMap(),
+    val failingBackends: Map<HardwareBackend, Throwable> = emptyMap(),
+    val oomOnLoadBackends: Set<HardwareBackend> = emptySet(),
+    val oomOnGenerationAfterTokens: Int? = null,
+    val oomOnPrompts: Set<String> = emptySet()
+)
+
+/**
+ * Configurable [BackendEngineFactory] for JVM unit tests and Android Robolectric UI tests.
+ */
+class FakeBackendEngineFactory(
+    initialConfig: FakeInferenceConfig = FakeInferenceConfig()
+) : BackendEngineFactory {
+
+    private val stateMutex = Mutex()
+
+    @Volatile
+    var config: FakeInferenceConfig = initialConfig
+
+    @Volatile
+    private var _openAttempts: List<Pair<EngineLoadRequest, HardwareBackend>> = emptyList()
+
+    @Volatile
+    private var _createdEngines: List<FakeLoadedBackendEngine> = emptyList()
+
+    val openAttempts: List<Pair<EngineLoadRequest, HardwareBackend>>
+        get() = _openAttempts
+
+    val createdEngines: List<FakeLoadedBackendEngine>
+        get() = _createdEngines
+
+    @Volatile
+    var onOpenStarted: (suspend (EngineLoadRequest, HardwareBackend) -> Unit)? = null
+
+    @Volatile
+    var onEngineClosed: (suspend (FakeLoadedBackendEngine) -> Unit)? = null
+
+    fun scriptResponse(prompt: String, tokens: List<String>) {
+        config = config.copy(scriptedResponses = config.scriptedResponses + (prompt to tokens))
+    }
+
+    fun failBackend(
+        backend: HardwareBackend,
+        errorCode: String = "BACKEND_UNAVAILABLE",
+        message: String = "$backend initialization failed"
+    ) {
+        failBackend(backend, EngineException(errorCode, message))
+    }
+
+    fun failBackend(backend: HardwareBackend, error: Throwable) {
+        config = config.copy(failingBackends = config.failingBackends + (backend to error))
+    }
+
+    fun clearBackendFailure(backend: HardwareBackend) {
+        config = config.copy(
+            failingBackends = config.failingBackends - backend,
+            oomOnLoadBackends = config.oomOnLoadBackends - backend
+        )
+    }
+
+    fun simulateOomOnLoad(backend: HardwareBackend) {
+        config = config.copy(oomOnLoadBackends = config.oomOnLoadBackends + backend)
+    }
+
+    fun simulateOomDuringGeneration(afterTokens: Int? = 0) {
+        config = config.copy(oomOnGenerationAfterTokens = afterTokens)
+    }
+
+    override suspend fun open(
+        request: EngineLoadRequest,
+        backend: HardwareBackend
+    ): LoadedBackendEngine {
+        onOpenStarted?.invoke(request, backend)
+        stateMutex.withLock {
+            _openAttempts = _openAttempts + (request to backend)
+        }
+
+        val currentConfig = config
+        if (currentConfig.openDelayMs > 0L) {
+            delay(currentConfig.openDelayMs)
+        } else {
+            currentCoroutineContext().ensureActive()
+        }
+
+        if (backend in currentConfig.oomOnLoadBackends) {
+            throw EngineException(
+                errorCode = "OUT_OF_MEMORY",
+                message = "Simulated out-of-memory error initializing $backend for ${request.modelId}"
+            )
+        }
+
+        currentConfig.failingBackends[backend]?.let { failure ->
+            throw failure
+        }
+
+        val engine = FakeLoadedBackendEngine(
+            backend = backend,
+            configProvider = { config },
+            onClosed = onEngineClosed
+        )
+        stateMutex.withLock {
+            _createdEngines = _createdEngines + engine
+        }
+        return engine
+    }
+}
+
+/**
+ * Deterministic [LoadedBackendEngine] supporting scripted streams, configurable latencies,
+ * OOM simulation, and cooperative coroutine cancellation.
+ */
+class FakeLoadedBackendEngine(
+    override val backend: HardwareBackend,
+    private val configProvider: () -> FakeInferenceConfig,
+    private val onClosed: (suspend (FakeLoadedBackendEngine) -> Unit)? = null
+) : LoadedBackendEngine {
+
+    private val closeMutex = Mutex()
+
+    @Volatile
+    var isClosed: Boolean = false
+        private set
+
+    @Volatile
+    var completedStreams: Int = 0
+        private set
+
+    @Volatile
+    var cancelledStreams: Int = 0
+        private set
+
+    override suspend fun close() {
+        val shouldNotify = closeMutex.withLock {
+            if (isClosed) {
+                false
+            } else {
+                val closeDelay = configProvider().closeDelayMs
+                if (closeDelay > 0L) {
+                    delay(closeDelay)
+                }
+                isClosed = true
+                true
+            }
+        }
+        if (shouldNotify) {
+            onClosed?.invoke(this)
+        }
+    }
+
+    override fun generateStream(prompt: String, config: GenerationConfig): Flow<TokenStreamEvent> =
+        flow {
+            if (isClosed) {
+                emit(
+                    TokenStreamEvent.Failed(
+                        errorCode = "ENGINE_CLOSED",
+                        message = "Backend engine $backend has already been closed."
+                    )
+                )
+                return@flow
+            }
+
+            val fakeConfig = configProvider()
+            val rawTokens = fakeConfig.scriptedResponses[prompt]
+                ?: fakeConfig.promptMatcher?.invoke(prompt)
+                ?: fakeConfig.defaultTokens
+            val tokens = if (config.maxOutputTokens >= 0) {
+                rawTokens.take(config.maxOutputTokens)
+            } else {
+                rawTokens
+            }
+
+            val oomAfterTokens = fakeConfig.oomOnGenerationAfterTokens
+            val promptTriggersOom = fakeConfig.oomOnPrompts.isEmpty() || prompt in fakeConfig.oomOnPrompts
+
+            if (prompt in fakeConfig.oomOnPrompts && oomAfterTokens == null) {
+                emit(
+                    TokenStreamEvent.Failed(
+                        errorCode = "OUT_OF_MEMORY",
+                        message = "Simulated out-of-memory error during generation on $backend."
+                    )
+                )
+                return@flow
+            }
+
+            val ttft = fakeConfig.ttftMs.coerceAtLeast(0L)
+            val perTokenDelay = fakeConfig.perTokenDelayMs.coerceAtLeast(0L)
+            var elapsedMs = 0L
+
+            try {
+                if (oomAfterTokens != null && promptTriggersOom && oomAfterTokens <= 0) {
+                    emit(
+                        TokenStreamEvent.Failed(
+                            errorCode = "OUT_OF_MEMORY",
+                            message = "Simulated out-of-memory error during generation on $backend."
+                        )
+                    )
+                    return@flow
+                }
+
+                for ((index, token) in tokens.withIndex()) {
+                    val stepDelay = if (index == 0) ttft else perTokenDelay
+                    if (stepDelay > 0L) {
+                        delay(stepDelay)
+                    } else {
+                        currentCoroutineContext().ensureActive()
+                    }
+                    elapsedMs += stepDelay
+                    emit(TokenStreamEvent.Token(text = token, elapsedMs = elapsedMs))
+
+                    if (oomAfterTokens != null && promptTriggersOom && index + 1 >= oomAfterTokens) {
+                        emit(
+                            TokenStreamEvent.Failed(
+                                errorCode = "OUT_OF_MEMORY",
+                                message = "Simulated out-of-memory error after ${index + 1} tokens on $backend."
+                            )
+                        )
+                        return@flow
+                    }
+                }
+
+                if (tokens.isEmpty()) {
+                    if (ttft > 0L) {
+                        delay(ttft)
+                    } else {
+                        currentCoroutineContext().ensureActive()
+                    }
+                    elapsedMs = ttft
+                }
+
+                val fullText = tokens.joinToString(separator = "")
+                val prefillTokens = fakeConfig.prefillTokensOverride ?: estimateTokenCount(prompt)
+                val decodeTokens = tokens.size
+                val totalLatencyMs = elapsedMs.coerceAtLeast(1L)
+                val prefillTokensPerSec = if (ttft > 0L) {
+                    prefillTokens * 1000.0 / ttft
+                } else {
+                    prefillTokens * 1000.0
+                }
+                val decodeDurationMs = (decodeTokens - 1).coerceAtLeast(0) * perTokenDelay
+                val decodeTokensPerSec = when {
+                    decodeTokens == 0 -> 0.0
+                    decodeDurationMs > 0L -> decodeTokens * 1000.0 / decodeDurationMs
+                    else -> decodeTokens * 1000.0 / totalLatencyMs
+                }
+                val peakMemoryMb = fakeConfig.peakMemoryByBackend[backend] ?: fakeConfig.peakMemoryMb
+
+                emit(
+                    TokenStreamEvent.Completed(
+                        fullText = fullText,
+                        telemetry = GenerationTelemetry(
+                            activeBackend = backend,
+                            fallbackHistory = emptyList(),
+                            ttftMs = ttft,
+                            prefillTokens = prefillTokens,
+                            prefillTokensPerSec = prefillTokensPerSec,
+                            decodeTokens = decodeTokens,
+                            decodeTokensPerSec = decodeTokensPerSec,
+                            totalLatencyMs = totalLatencyMs,
+                            peakMemoryMb = peakMemoryMb
+                        )
+                    )
+                )
+                completedStreams += 1
+            } catch (error: CancellationException) {
+                cancelledStreams += 1
+                throw error
+            }
+        }
+
+    private fun estimateTokenCount(prompt: String): Int {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty()) return 1
+        return trimmed.split(Regex("\\s+")).size.coerceAtLeast(1)
+    }
+}
+
+/**
+ * Deterministic [InferenceEngine] backed by [FakeBackendEngineFactory] and [BackendResolver]
+ * for automated JVM unit tests and Android Robolectric UI tests.
+ */
+class FakeInferenceEngine(
+    initialConfig: FakeInferenceConfig = FakeInferenceConfig(),
+    val factory: FakeBackendEngineFactory = FakeBackendEngineFactory(initialConfig),
+    val engineManager: ActiveEngineManager = ActiveEngineManager()
+) : InferenceEngine {
+
+    private val resolver = BackendResolver(factory, engineManager)
+
+    var config: FakeInferenceConfig
+        get() = factory.config
+        set(value) {
+            factory.config = value
+        }
+
+    override val activeBackend: HardwareBackend?
+        get() = resolver.activeBackend
+
+    override val fallbackHistory: List<FallbackAttempt>
+        get() = resolver.fallbackHistory
+
+    override suspend fun load(request: EngineLoadRequest): Result<HardwareBackend> =
+        resolver.load(request)
+
+    override fun generateStream(prompt: String, config: GenerationConfig): Flow<TokenStreamEvent> =
+        resolver.generateStream(prompt, config)
+
+    override suspend fun unload() {
+        resolver.unload()
+    }
+
+    fun scriptResponse(prompt: String, tokens: List<String>) =
+        factory.scriptResponse(prompt, tokens)
+
+    fun failBackend(
+        backend: HardwareBackend,
+        errorCode: String = "BACKEND_UNAVAILABLE",
+        message: String = "$backend initialization failed"
+    ) = factory.failBackend(backend, errorCode, message)
+
+    fun failBackend(backend: HardwareBackend, error: Throwable) =
+        factory.failBackend(backend, error)
+
+    fun clearBackendFailure(backend: HardwareBackend) =
+        factory.clearBackendFailure(backend)
+
+    fun simulateOomOnLoad(backend: HardwareBackend) =
+        factory.simulateOomOnLoad(backend)
+
+    fun simulateOomDuringGeneration(afterTokens: Int? = 0) =
+        factory.simulateOomDuringGeneration(afterTokens)
+}

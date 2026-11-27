@@ -1,0 +1,98 @@
+{
+  "runId": "RUN-20261126-001",
+  "specPath": "factory/specs/SPEC-001-phase1-litert-runtime-model-manager.md",
+  "verifiedAtUtc": "2026-11-26T22:57:35Z",
+  "environment": {
+    "jdk": "17.0.21.1+2",
+    "gradle": "9.3.1",
+    "androidCompileSdk": "36.1",
+    "gradleFlags": "--no-daemon --offline (with GRADLE_USER_HOME, GRADLE_RO_DEP_CACHE, ANDROID_USER_HOME, and Robolectric SDK 34 offline dependency dir)",
+    "apkOutput": "androidApp/build/outputs/apk/debug/androidApp-debug.apk (71621923 bytes)"
+  },
+  "testTotals": {
+    "sharedJvmTests": { "total": 42, "passed": 42, "failed": 0, "skipped": 0 },
+    "androidDebugUnitTests": { "total": 66, "passed": 66, "failed": 0, "skipped": 0 },
+    "combined": { "total": 108, "passed": 108, "failed": 0, "skipped": 0 }
+  },
+  "commands": [
+    {
+      "name": "typecheck",
+      "command": "gradle.bat :shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "build",
+      "command": "gradle.bat :androidApp:assembleDebug --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "lint",
+      "command": "gradle.bat :androidApp:lintDebug --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "test",
+      "command": "gradle.bat :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun --no-daemon --offline",
+      "exitCode": 0
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": ":shared:jvmTest (42/42 passed), :androidApp:testDebugUnitTest (66/66 passed), :androidApp:lintDebug (exit 0), and :androidApp:assembleDebug (exit 0, produced androidApp/build/outputs/apk/debug/androidApp-debug.apk) all passed on JDK 17 + Android SDK 36.1."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "CatalogLoaderTest (5/5 passed, including 2B-9B primary coding entries, Gemma 4 26B A4B EXPERIMENTAL_HIGH_RAM, and placeholder SHA-256 rejection) + RamCompatibilityClassifierTest (2/2 passed across 6 GB..24 GB RAM profiles)."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "ResumableDownloadEngineTest (12/12 passed against OkHttp MockWebServer: HTTP Range 206 resume, 200 restart, 416 handling, missing/mismatched Content-Range rejection, size-cap enforcement, monotonic QUEUED/DOWNLOADING/PAUSED/VERIFYING/READY/FAILED states, and SHA-256 mismatch cleanup)."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "HfTokenStoreTest (5/5 passed: AES/GCM encryption, fresh IVs, control-char/whitespace rejection, secret redaction) + HostAllowlistInterceptorTest (6/6 passed: HTTPS huggingface.co/*.huggingface.co/hf.co allowlist, cross-domain redirect Authorization stripping, IllegalArgumentException/IOException redaction) + ModelsViewModelTest (3/3 passed: safe error handling and secret redaction on invalid token / Keystore failures)."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "SafModelImporterTest (5/5 passed: valid .litertlm SHA-256 + LOCAL_IMPORT registration, wrong-extension/empty-stream/traversal/mid-copy cleanup) + ModelPathSanitizerTest (3/3 passed)."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "BackendResolverTest (5/5 passed: Auto NPU->GPU->CPU fallback telemetry and Strict pinning failure without fallback) + ActiveEngineManagerTest (7/7 passed: serialized close-before-open and NonCancellable cancellation guards) + BenchmarkRunnerTest (4/4 passed)."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": ":androidApp:assembleDebug compiles SdkLiteRtLmClient against com.google.ai.edge.litertlm:litertlm-android:0.19.1, plus LiteRtLmInferenceEngineTest (10/10 passed: NPU/GPU/CPU mapping, IO dispatcher execution for init/stream/memory sampling/close, cancellation, JNI error mapping) and SdkLiteRtLmSessionAdapterTest (3/3 passed: synchronized turn cancellation/close and stale benchmark reset)."
+    },
+    {
+      "id": "AC-8",
+      "status": "pass",
+      "evidence": "ChatSessionControllerTest (5/5 passed: incremental streaming, mid-generation cancellation, TTFT/prefill/decode/peakMemory telemetry) + ChatAndBenchmarkUiTest streaming & stop-generation UI tests (5/5 passed)."
+    },
+    {
+      "id": "AC-9",
+      "status": "pass",
+      "evidence": "BenchmarkRunnerTest (4/4 passed) + BenchmarkHistoryStoreTest (4/4 passed: persistence across reloads and BenchmarkReportJson schemaVersion=1 enforcement) + BenchmarkScreenSafRecreationTest (3/3 passed) + ChatAndBenchmarkUiTest."
+    },
+    {
+      "id": "AC-10",
+      "status": "pass",
+      "evidence": "ToolCallProbeSuiteTest (7/7 passed across read_file, apply_patch, run_command: raw JSON, fenced JSON blocks, malformed JSON, wrong tool name, missing args, and type mismatches)."
+    },
+    {
+      "id": "AC-11",
+      "status": "pass",
+      "evidence": "AdaptiveAppNavigationTest (3/3 passed: w412dp-h915dp compact single-pane vs w840dp-h900dp expanded dual-pane layouts and Activity recreation state retention) + BenchmarkHighRamTest (4/4 passed) + BenchmarkScreenSafRecreationTest (3/3 passed) + ChatAndBenchmarkUiTest (5/5 passed) + ModelsViewModelTest (3/3 passed)."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}
