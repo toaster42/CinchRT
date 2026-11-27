@@ -5,7 +5,7 @@
 ![Status](https://img.shields.io/badge/status-active%20development-blue)
 ![Platform](https://img.shields.io/badge/platform-Android-green)
 ![Runtime](https://img.shields.io/badge/runtime-LiteRT-orange)
-![License](https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-lightgrey)
+![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-lightgrey)
 
 ---
 
@@ -123,6 +123,6 @@ While CinchRT is intended to support a range of Android devices and LiteRT-compa
 
 ## License
 
-This project is licensed under the **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)** license.
+This project is licensed under the **PolyForm Noncommercial License 1.0.0**.
 
-See [creativecommons.org/licenses/by-nc-sa/4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for full terms.
+See [LICENSE.md](LICENSE.md) or [polyformproject.org/licenses/noncommercial/1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) for full terms.
