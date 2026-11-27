@@ -1,0 +1,9 @@
+.gradle/
+.kotlin/
+build/
+*/build/
+local.properties
+*.iml
+*.apk
+.idea/
+factory/runs/.active_run

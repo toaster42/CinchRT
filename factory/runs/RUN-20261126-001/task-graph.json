@@ -1,0 +1,278 @@
+{
+  "lessons": [
+    {
+      "agent_role": "factory_architect",
+      "category": "tooling",
+      "evidence_ref": "C:\\Users\\micha\\AppData\\Local\\Android\\Sdk\\platforms\\android-36.1\\source.properties",
+      "id": "L-20261126-01",
+      "outcome": "verified_procedure",
+      "project": ".",
+      "recommendation": "Use AGP 9.0.1+ with compileSdk { version = release(36) { minorApiLevel = 1 } } in :androidApp and :shared (via com.android.kotlin.multiplatform.library kotlin { android { ... } }), and do not apply org.jetbrains.kotlin.android in :androidApp because Kotlin is built into AGP 9+.",
+      "root_cause": "Only Android SDK Platform 36.1 (minorApiLevel = 1) is installed locally (platforms/android-36 does not exist), and AGP 9.0+ breaks legacy kotlin-android + KMP com.android.library setups.",
+      "scope": "project",
+      "severity": "high",
+      "symptom": "$ANDROID_HOME/platforms contains only android-36.1 without android-36, while Gradle wrapper cache has gradle-9.3.1-bin.",
+      "tags": [
+        "android-sdk",
+        "agp-9",
+        "kmp",
+        "compileSdk"
+      ],
+      "verified_pattern": "compileSdk { version = release(36) { minorApiLevel = 1 } } with AGP 9.0.1 and Gradle 9.3.1"
+    },
+    {
+      "agent_role": "factory_architect",
+      "category": "tooling",
+      "evidence_ref": "https://dl.google.com/dl/android/maven2/com/google/ai/edge/litertlm/litertlm-android/maven-metadata.xml",
+      "id": "L-20261126-02",
+      "outcome": "failure",
+      "project": ".",
+      "recommendation": "Run the initial Gradle dependency-resolution command with BypassSandbox=true (or pre-populate ~/.gradle/caches) so Gradle can download plugins and artifacts; subsequent builds inside the sandbox can then use --offline.",
+      "root_cause": "Default command sandbox routes HTTPS through a local proxy that rejects dl.google.com and repo1.maven.org by policy, and ~/.gradle/caches/modules-2/files-2.1 is initially empty (only gradle-9.3.1-bin and Robolectric 14-robolectric-10818077-i7 in ~/.m2 exist locally).",
+      "scope": "project",
+      "severity": "critical",
+      "symptom": "Requests to dl.google.com and repo1.maven.org return 'not allowed by policy' inside the default sandbox, and ~/.gradle/caches/modules-2 is empty.",
+      "tags": [
+        "sandbox",
+        "gradle",
+        "maven",
+        "offline"
+      ]
+    },
+    {
+      "agent_role": "factory_architect",
+      "category": "tooling",
+      "evidence_ref": "where.exe java",
+      "id": "L-20261126-03",
+      "outcome": "verified_procedure",
+      "project": ".",
+      "recommendation": "Always invoke Gradle via .\\gradlew.bat (which respects JAVA_HOME=JDK 17) and prefix any direct Java invocation with \"$env:JAVA_HOME\\bin\\java.exe\". Use @Config(sdk = [34]) on Robolectric tests to match the locally cached 14-robolectric-10818077-i7 artifact.",
+      "root_cause": "PATH places AdoptOpenJDK JRE 15.0.1 before EclipseAdoptium JDK 17.0.21.1, and only Robolectric API 34 instrumented jar is cached in ~/.m2.",
+      "scope": "project",
+      "severity": "medium",
+      "symptom": "Bare `java -version` prints OpenJDK 15.0.1 while JAVA_HOME points to JDK 17.0.21.1.",
+      "tags": [
+        "java-17",
+        "windows",
+        "robolectric"
+      ]
+    },
+    {
+      "agent_role": "factory_architect",
+      "category": "workflow",
+      "evidence_ref": "git status -> fatal: not a git repository",
+      "id": "L-20261126-04",
+      "outcome": "failure",
+      "project": ".",
+      "recommendation": "Ensure ship_feature.py runs with builder_workspace=\"inherit\" on uninitialized greenfield workspaces (or initialize git before parallel waves) so Wave 2+ parallel builders do not fail trying to run `git checkout -B`.",
+      "root_cause": "Greenfield repository contains no .git directory yet, whereas ship_feature.py defaults builder_workspace to 'share' which instructs parallel tasks to create branches and audits via `git diff`.",
+      "scope": "project",
+      "severity": "high",
+      "symptom": "`git status` reports fatal: not a git repository in workspace root '.'.",
+      "tags": [
+        "git",
+        "greenfield",
+        "workflow"
+      ]
+    },
+    {
+      "agent_role": "factory_architect",
+      "category": "workflow",
+      "evidence_ref": "C:/Users/micha/.gemini/config/plugins/software-factory/workflows/ship_feature.py#L381-L421",
+      "id": "L-20261126-05",
+      "outcome": "verified_procedure",
+      "project": ".",
+      "recommendation": "Specify owned_paths as clean directory prefixes without trailing '/**' globs (e.g., 'src/main/kotlin/pkg') so both has_overlapping_paths() and audit_branch_ownership() match files cleanly.",
+      "root_cause": "ship_feature.py's _paths_overlap(a, b) only strips '/' and checks exact equality or 'a.startswith(b + \"/\")' without stripping trailing '/**' globs, causing 'path/**' patterns to fail prefix matching against changed files in audit_branch_ownership().",
+      "scope": "process",
+      "severity": "medium",
+      "symptom": "audit_branch_ownership() flags files under directory/** globs as ownership violations when builder_workspace='share'.",
+      "tags": [
+        "ship_feature",
+        "owned-paths",
+        "glob"
+      ]
+    }
+  ],
+  "spec_id": "SPEC-001",
+  "stack_profile": {
+    "build_cmd": ".\\gradlew.bat :androidApp:assembleDebug --no-daemon",
+    "languages": [
+      "kotlin"
+    ],
+    "lint_cmd": ".\\gradlew.bat :androidApp:lintDebug --no-daemon",
+    "package_manager": "gradle",
+    "test_cmd": ".\\gradlew.bat :shared:jvmTest :androidApp:testDebugUnitTest --no-daemon",
+    "typecheck_cmd": ".\\gradlew.bat :shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin --no-daemon"
+  },
+  "target_project": ".",
+  "waves": [
+    {
+      "tasks": [
+        {
+          "acceptance_criteria": [
+            "AC-1"
+          ],
+          "depends_on": [],
+          "id": "T-01",
+          "instructions": "Create the greenfield Kotlin Multiplatform (:shared) + Native Android Compose (:androidApp) Gradle Kotlin DSL scaffold and define immutable Wave-1 shared domain, engine, and benchmark DTO contracts so downstream waves compile in parallel without conflicts.\n\n1. **Gradle Wrapper & Version Catalog**:\n   - Generate Gradle 9.3.1 wrapper (`gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.properties`, `gradle/wrapper/gradle-wrapper.jar`) using the locally cached Gradle 9.3.1 binary under `$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-9.3.1-bin\\*\\gradle-9.3.1\\bin\\gradle.bat` (`wrapper --gradle-version 9.3.1`), or standard wrapper files pointing to `gradle-9.3.1-bin.zip`.\n   - Create `.gitignore` ignoring `.gradle/`, `build/`, `*/build/`, `local.properties`, `*.iml`, `*.apk`, `.idea/`.\n   - Create `gradle/libs.versions.toml` pinning compatible 2026 versions:\n     * `agp = \"9.0.1\"` (supports Gradle 9.3.1 + `android-36.1` `minorApiLevel = 1` + JDK 17)\n     * `kotlin = \"2.3.10\"` (or `2.3.20` if needed; align with `kotlinx-serialization` and `litertlm`)\n     * `kotlinxCoroutines = \"1.10.2\"`\n     * `kotlinxSerialization = \"1.8.1\"`\n     * `litertlm = \"0.18.0\"` (`com.google.ai.edge.litertlm:litertlm-android` \u2014 verify latest `0.18.0`/`0.19.1` resolves on `google()`)\n     * `composeBom = \"2026.02.00\"` (or `2026.11.01`)\n     * `adaptive = \"1.3.0\"` (`androidx.compose.material3.adaptive:adaptive`, `adaptive-layout`, `adaptive-navigation`)\n     * `activityCompose = \"1.10.1\"`, `lifecycle = \"2.9.0\"`, `work = \"2.10.1\"`, `documentfile = \"1.1.0\"`, `okhttp = \"4.12.0\"`, `robolectric = \"4.16\"`, `junit = \"4.13.2\"`, `androidxTestCore = \"1.6.1\"`, `androidxJunit = \"1.2.1\"`\n   - Root `settings.gradle.kts` (`pluginManagement` + `dependencyResolutionManagement` with `google()`, `mavenCentral()`, `gradlePluginPortal()`; `rootProject.name = \"CinchRT\"`; `include(\":shared\", \":androidApp\")`), root `build.gradle.kts` (`plugins { ... apply false }`), and `gradle.properties` (`org.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC`, `android.useAndroidX=true`, `android.nonTransitiveRClass=true`, `kotlin.code.style=official`).\n\n2. **Module Build Files (CRITICAL AGP 9.x & SDK 36.1 Rules)**:\n   - `shared/build.gradle.kts`: Apply `kotlin.multiplatform`, `com.android.kotlin.multiplatform.library` (DO NOT apply `com.android.library`), and `kotlin.serialization`. Configure `jvm()` (`compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }` / `jvmToolchain(17)`) AND `android { namespace = \"com.cinchrt.shared\"; compileSdk { version = release(36) { minorApiLevel = 1 } }; minSdk = 26; withHostTest {} }`. Add `kotlinx-coroutines-core` + `kotlinx-serialization-json` to `commonMain`; `kotlin.test` + `kotlinx-coroutines-test` to `commonTest`.\n   - `androidApp/build.gradle.kts`: Apply `com.android.application`, `org.jetbrains.kotlin.plugin.compose`, `org.jetbrains.kotlin.plugin.serialization` (**DO NOT apply `org.jetbrains.kotlin.android`** \u2014 Kotlin is built into AGP 9.0+ and applying both causes a build error). Configure `namespace = \"com.cinchrt.app\"`, `compileSdk { version = release(36) { minorApiLevel = 1 } }`, `defaultConfig { applicationId = \"com.cinchrt.app\"; minSdk = 26; targetSdk = 36; versionCode = 1; versionName = \"0.1.0\" }`, `compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }`, `buildFeatures { compose = true }`, `testOptions { unitTests.isIncludeAndroidResources = true }`. Add `implementation(project(\":shared\"))`, `litertlm-android`, Compose BOM + `material3` + `material-icons-extended` + `material3-adaptive-navigation-suite`, `adaptive` + `adaptive-layout` + `adaptive-navigation`, `activity-compose`, `lifecycle-viewmodel-compose`, `lifecycle-runtime-compose`, `work-runtime-ktx`, `documentfile`, `okhttp`, `kotlinx-coroutines-android`, `kotlinx-serialization-json`, plus unit test dependencies (`junit`, `kotlinx-coroutines-test`, `mockwebserver`, `robolectric`, `androidx.compose.ui:ui-test-junit4`, `androidx.test:core`, `androidx.test.ext:junit`, `androidx.work:work-testing`) and `debugImplementation(ui-test-manifest, ui-tooling)`.\n\n3. **Android Manifest, Resources & Stub MainActivity**:\n   - `androidApp/src/main/AndroidManifest.xml`: Declare `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`. Inside `<application>`, add `<uses-native-library android:required=\"false\" />` for `libvndksupport.so`, `libOpenCL.so`, `libOpenCL-car.so`, `libOpenCL-pixel.so` (Pixel GPU OpenCL), `androidx.work.impl.foreground.SystemForegroundService` (`dataSync`), `FileProvider` (`${applicationId}.fileprovider` with `@xml/file_paths`), and `.MainActivity`.\n   - `androidApp/src/main/res/**`: `values/strings.xml`, `values/themes.xml`, `xml/file_paths.xml` (`<cache-path name=\"exports\" path=\"exports/\" />`).\n   - `androidApp/src/main/kotlin/com/cinchrt/app/MainActivity.kt`: Minimal `ComponentActivity` stub so `:androidApp:assembleDebug` passes in Wave 1 (T-07 replaces it in Wave 4).\n\n4. **Fixed Wave-1 Shared Contracts (`:shared/src/commonMain`)**:\n   - `shared/src/commonMain/kotlin/com/cinchrt/shared/model/DomainModels.kt`: Define `@Serializable` contracts: `HardwareBackend` (`NPU`, `GPU`, `CPU`), `BackendPolicy` (`Auto(val order: List<HardwareBackend> = listOf(NPU, GPU, CPU))`, `Strict(val backend: HardwareBackend)`), `RamCompatibility` (`RECOMMENDED`, `TIGHT_FIT`, `EXPERIMENTAL_HIGH_RAM`), `ModelSource` (`CATALOG_DOWNLOAD`, `LOCAL_IMPORT`), `ModelTier` (`PRIMARY_MOBILE`, `EXPERIMENTAL_HIGH_RAM`), `ModelCatalogEntry`, `InstalledModelRecord`, `DownloadStatus` (`QUEUED`, `DOWNLOADING`, `PAUSED`, `VERIFYING`, `READY`, `FAILED`), `DownloadProgress`, `FallbackAttempt`, `GenerationTelemetry`.\n   - `shared/src/commonMain/kotlin/com/cinchrt/shared/engine/EngineContracts.kt`: Define `EngineLoadRequest`, `GenerationConfig`, `TokenStreamEvent` (`Token`, `Completed`, `Failed`), `BackendEngineFactory`, `LoadedBackendEngine`, `InferenceEngine`, `BackendUnavailableException(val requestedBackend: HardwareBackend?, val attempts: List<FallbackAttempt>, message: String)`.\n   - `shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/BenchmarkContracts.kt`: Define `@Serializable` `BenchmarkStatus` (`PASSED`, `BACKEND_UNAVAILABLE`, `OUT_OF_MEMORY`, `FAILED`), `PromptBenchmarkMetric`, `BenchmarkSummary`, `ToolCallProbeCase`, `ToolCallProbeResult`, `BenchmarkReport(schemaVersion: Int = 1, ...)`.\n   - `shared/src/commonTest/kotlin/com/cinchrt/shared/SmokeTest.kt`: Baseline sanity test verifying contract serialization.\n\n5. **Verification**: Run `.\\gradlew.bat :shared:jvmTest :androidApp:assembleDebug --no-daemon` (note: first dependency download requires `BypassSandbox: true` if sandbox blocks `dl.google.com`/`repo1.maven.org`; always use `.\\gradlew.bat` so JDK 17 from `JAVA_HOME` is used instead of JRE 15 on `PATH`).",
+          "owned_paths": [
+            "gradle",
+            "gradlew",
+            "gradlew.bat",
+            "gradle.properties",
+            "settings.gradle.kts",
+            "build.gradle.kts",
+            ".gitignore",
+            "shared/build.gradle.kts",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/model/DomainModels.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/EngineContracts.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/BenchmarkContracts.kt",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/SmokeTest.kt",
+            "androidApp/build.gradle.kts",
+            "androidApp/src/main/AndroidManifest.xml",
+            "androidApp/src/main/res",
+            "androidApp/src/main/kotlin/com/cinchrt/app/MainActivity.kt"
+          ],
+          "title": "Gradle KMP + Android Scaffold, Version Catalog & Fixed Shared Contracts"
+        }
+      ],
+      "wave_index": 1
+    },
+    {
+      "tasks": [
+        {
+          "acceptance_criteria": [
+            "AC-2",
+            "AC-5"
+          ],
+          "depends_on": [
+            "T-01"
+          ],
+          "id": "T-02",
+          "instructions": "Implement the pure-Kotlin curated model catalog loader, RAM compatibility classifier, and path safety sanitizer inside `:shared`, building against `DomainModels.kt` from Wave 1.\n\n1. **`BundledModelCatalog.kt` & `CatalogLoader.kt` (`shared/src/commonMain/kotlin/com/cinchrt/shared/catalog/`)**:\n   - Provide a curated bundled JSON catalog string (`DefaultCatalogJson`) containing at least 3 mobile-viable 2B-9B coding `ModelCatalogEntry` items (`tier = ModelTier.PRIMARY_MOBILE`, e.g., 2B/3B/4B/9B `.litertlm` coding models with realistic `fileSizeBytes`, `estimatedRamMb`, `sha256`, Hugging Face HTTPS `downloadUrl`, `requiresHfToken`, `supportedBackends`) PLUS **Gemma 4 26B A4B** (`parameterCountLabel = \"26B-A4B\"`, `tier = ModelTier.EXPERIMENTAL_HIGH_RAM`, high `estimatedRamMb` e.g. 15360 MB).\n   - Implement `CatalogLoader` using `kotlinx.serialization.json.Json` (`loadDefault()`, `parseJson(json: String)`) with structural validation (non-blank IDs, unique IDs, `https://` downloadUrl, valid 64-char hex `sha256`, positive `fileSizeBytes` and `estimatedRamMb`).\n\n2. **`RamCompatibilityClassifier.kt` (`shared/src/commonMain/kotlin/com/cinchrt/shared/model/RamCompatibilityClassifier.kt`)**:\n   - Implement deterministic `classify(entry: ModelCatalogEntry, deviceTotalRamMb: Long, deviceAvailableRamMb: Long? = null): RamCompatibility` and `requiresHighRamWarning(entry: ModelCatalogEntry, deviceTotalRamMb: Long): Boolean` (>75% of device RAM or `EXPERIMENTAL_HIGH_RAM`).\n   - Deterministic rules:\n     * If `entry.tier == ModelTier.EXPERIMENTAL_HIGH_RAM` OR `estimatedRamMb > (deviceTotalRamMb * 0.75)` -> `RamCompatibility.EXPERIMENTAL_HIGH_RAM`.\n     * Else if `estimatedRamMb >= (deviceTotalRamMb * 0.55)` OR `(deviceAvailableRamMb != null && estimatedRamMb > deviceAvailableRamMb * 0.85)` -> `RamCompatibility.TIGHT_FIT`.\n     * Else -> `RamCompatibility.RECOMMENDED`.\n\n3. **`ModelPathSanitizer.kt` (`shared/src/commonMain/kotlin/com/cinchrt/shared/model/ModelPathSanitizer.kt`)**:\n   - Provide pure-Kotlin validation/sanitization helpers shared by downloader and SAF importer:\n     * `sanitizeIdentifier(raw: String): String` rejecting or stripping path traversal (`..`, `/`, `\\`, null bytes, control chars) and ensuring safe filesystem segment.\n     * `sanitizeImportedFilename(rawName: String): Result<String>` requiring `.litertlm` extension (case-insensitive), rejecting traversal segments (`..`, `/`, `\\`) and empty names, normalizing unsafe characters.\n\n4. **Unit Tests (`shared/src/commonTest/kotlin/com/cinchrt/shared/{catalog,model}/`)**:\n   - `CatalogLoaderTest.kt`: Verifies default catalog parses >= 3 2B-9B primary coding models plus Gemma 4 26B A4B tagged `EXPERIMENTAL_HIGH_RAM`, and rejects malformed/invalid entries.\n   - `RamCompatibilityClassifierTest.kt`: Tests simulated device RAM profiles (6144 MB, 8192 MB, 12288 MB, 16384 MB, 24576 MB) across 2B, 4B, 9B, and 26B A4B entries, verifying deterministic `RECOMMENDED`, `TIGHT_FIT`, `EXPERIMENTAL_HIGH_RAM` assignments and `requiresHighRamWarning` (>75%).\n   - `ModelPathSanitizerTest.kt`: Tests traversal payloads (`../evil.litertlm`, `a/b.litertlm`, `a\\b.litertlm`, `.litertlm`, `model.bin`).",
+          "owned_paths": [
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/catalog",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/model/RamCompatibilityClassifier.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/model/ModelPathSanitizer.kt",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/catalog",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/model"
+          ],
+          "title": "Shared Curated Model Catalog, RAM Classifier & Path Safety"
+        },
+        {
+          "acceptance_criteria": [
+            "AC-6"
+          ],
+          "depends_on": [
+            "T-01"
+          ],
+          "id": "T-03",
+          "instructions": "Implement `BackendResolver`, `ActiveEngineManager`, and `FakeInferenceEngine` inside `:shared/src/commonMain/kotlin/com/cinchrt/shared/engine/` against Wave 1 `DomainModels.kt` and `EngineContracts.kt`.\n\n1. **`ActiveEngineManager.kt`**:\n   - Mutex-guarded lifecycle coordinator (`kotlinx.coroutines.sync.Mutex`) ensuring only one `LoadedBackendEngine` is active at a time.\n   - Guarantees `previousEngine.close()` completes inside `withContext(NonCancellable)` before opening a new engine/model/backend, preventing native OOM spikes on 8-12 GB devices.\n\n2. **`BackendResolver.kt`**:\n   - Implements `InferenceEngine` delegating hardware instantiation to `BackendEngineFactory` via `ActiveEngineManager`.\n   - `BackendPolicy.Auto(order)`: Iterates `order` (`NPU -> GPU -> CPU`). If `factory.open(request, backend)` throws any non-CancellationException failure, captures `FallbackAttempt(backend, errorCode, message)` into `fallbackHistory` and proceeds to the next backend. Sets `activeBackend` and returns `Result.success(backend)` on the first backend that succeeds; if all fail, returns `Result.failure(BackendUnavailableException(null, fallbackHistory, ...))`.\n   - `BackendPolicy.Strict(backend)`: Attempts ONLY `backend`. If `factory.open(request, backend)` throws, records the diagnostic in `fallbackHistory` and returns `Result.failure(BackendUnavailableException(backend, fallbackHistory, ...))` **without** trying any fallback backend.\n   - `generateStream` delegates to the active `LoadedBackendEngine`, attaching `activeBackend` and `fallbackHistory` telemetry, or emits `TokenStreamEvent.Failed(\"ENGINE_NOT_LOADED\", ...)` if unloaded.\n   - `unload()` closes the active engine safely and clears active state.\n\n3. **`FakeInferenceEngine.kt`**:\n   - Configurable deterministic `InferenceEngine` AND `FakeBackendEngineFactory` for JVM unit tests and Android Robolectric UI tests.\n   - Supports: scripted token chunks per prompt (or tool-call JSON payloads), configurable simulated TTFT and per-token delay, programmable backend init failures (e.g., fail `NPU` while `GPU` succeeds), programmable OOM error simulation, simulated `peakMemoryMb`, and cooperative coroutine cancellation mid-stream.\n\n4. **Unit Tests (`shared/src/commonTest/kotlin/com/cinchrt/shared/engine/`)**:\n   - `BackendResolverTest.kt`: Verifies `Auto` fallback `NPU -> GPU` when NPU throws init error (checking `activeBackend == GPU` and `fallbackHistory` contains `NPU` + reason), all-backends-failed failure, and `Strict(NPU)` failing with `BackendUnavailableException` without ever invoking GPU or CPU.\n   - `ActiveEngineManagerTest.kt`: Verifies previous engine `close()` finishes before next engine `open()` begins, even under concurrent load requests, plus mid-stream cancellation cleanup.",
+          "owned_paths": [
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/BackendResolver.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/ActiveEngineManager.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/FakeInferenceEngine.kt",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/engine"
+          ],
+          "title": "Shared BackendResolver, ActiveEngineManager & FakeInferenceEngine"
+        }
+      ],
+      "wave_index": 2
+    },
+    {
+      "tasks": [
+        {
+          "acceptance_criteria": [
+            "AC-8",
+            "AC-9",
+            "AC-10"
+          ],
+          "depends_on": [
+            "T-01",
+            "T-02",
+            "T-03"
+          ],
+          "id": "T-04",
+          "instructions": "Implement `ChatSessionController`, `BenchmarkRunner`, `BenchmarkReportJson`, and `ToolCallProbeSuite` in `:shared`, building on Wave 1 contracts and Wave 2 engine primitives (`FakeInferenceEngine` for unit testing). Note: Do NOT edit `BenchmarkContracts.kt` (owned by T-01).\n\n1. **`ChatSessionController.kt` (`shared/src/commonMain/kotlin/com/cinchrt/shared/chat/ChatSessionController.kt`)**:\n   - Expose immutable `StateFlow<ChatUiState>` containing `loadedModelId`, `messages` (`ChatTurn` list with role, text, timestamp, `isStreaming`, `wasCancelled`, `telemetry: GenerationTelemetry?`), `isGenerating`, `activeBackend`, `fallbackHistory`, `generationConfig`, `latestTelemetry`, and `errorMessage`.\n   - `loadModel(request: EngineLoadRequest)`: calls `engine.load(request)` and updates `activeBackend` / `fallbackHistory` / `errorMessage`.\n   - `sendMessage(prompt: String)`: streams `TokenStreamEvent` chunks incrementally into the active assistant turn, computes/records `ttftMs`, `prefillTokensPerSec`, `decodeTokensPerSec`, and `peakMemoryMb` in turn metadata on `Completed`, and handles `Failed`.\n   - `stopGeneration()`: cancels the active generation `Job`, preserves partial generated tokens with `wasCancelled = true`, and resets `isGenerating = false`.\n   - `updateGenerationConfig(config: GenerationConfig)` and `clearMessages()`.\n\n2. **`BenchmarkRunner.kt` & `BenchmarkReportJson.kt` (`shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/`)**:\n   - Define a standardized multi-prompt coding benchmark suite (at least 3 deterministic coding prompts: function synthesis, bug diagnosis, diff/refactor explanation).\n   - `runBenchmark(modelId, modelPath, cacheDir, deviceModel, deviceTotalRamMb, requestedBackend, includeToolCallProbes = true)`:\n     * Loads `InferenceEngine` with `BackendPolicy.Strict(requestedBackend)`.\n     * If loading fails with `BackendUnavailableException`, returns `BenchmarkReport` with `status = BenchmarkStatus.BACKEND_UNAVAILABLE`, `failureDiagnostic` detailing the error, and never silently downgrades.\n     * Maps OOM exceptions to `BenchmarkStatus.OUT_OF_MEMORY`.\n     * Runs each prompt sequentially, aggregating per-prompt `PromptBenchmarkMetric` and `BenchmarkSummary` (average/median TTFT ms, prefill tok/s, decode tok/s, peak RAM MB, total latency ms) plus optional `ToolCallProbeSuite` results, and unloads the engine cleanly in `finally`.\n   - `BenchmarkReportJson`: `kotlinx.serialization.json.Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }` helpers `encode(report)` and `decode(json)` enforcing `schemaVersion = 1` and containing zero credentials/tokens.\n\n3. **`ToolCallProbeSuite.kt` (`shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/ToolCallProbeSuite.kt`)**:\n   - Define at least 3 dry-run coding `ToolCallProbeCase` items covering `read_file`, `apply_patch`, and `run_command` (no actual filesystem or shell execution).\n   - Implement `evaluateOutput(case: ToolCallProbeCase, rawOutput: String): ToolCallProbeResult`:\n     * Extracts JSON payload cleanly if wrapped in Markdown code fences (` ```json ... ``` ` or ` ``` ... ``` `), while rejecting malformed/non-JSON outputs (`jsonValid = false`).\n     * Validates tool name (`\"tool\"` or `\"name\"` field) against `case.expectedToolName` (`toolNameMatched`).\n     * Validates `\"arguments\"` / `\"args\"` JSON object has all `case.requiredArgs` keys with matching JSON primitive types (`\"string\"`, `\"int\"`, `\"boolean\"`) and optional `expectedValues` (`requiredArgsValid`).\n     * Sets `passed = jsonValid && toolNameMatched && requiredArgsValid` and sets descriptive `failureReason` when false.\n\n4. **Unit Tests (`shared/src/commonTest/kotlin/com/cinchrt/shared/{chat,benchmark}/`)**:\n   - `ChatSessionControllerTest.kt`: Using `FakeInferenceEngine`, tests incremental token streaming, mid-generation `stopGeneration()` cancellation preserving partial text, and accurate `ttftMs`, `prefillTokensPerSec`, `decodeTokensPerSec`, `peakMemoryMb` persistence in turn metadata.\n   - `BenchmarkRunnerTest.kt`: Tests multi-prompt metric aggregation, `Strict` backend `BACKEND_UNAVAILABLE` diagnostic without fallback, OOM status mapping, and `BenchmarkReportJson` `schemaVersion = 1` round-trip serialization.\n   - `ToolCallProbeSuiteTest.kt`: Tests valid raw JSON, fenced ` ```json ` blocks, malformed JSON, wrong tool name, wrong argument types, and missing required fields across `read_file`, `apply_patch`, and `run_command`.",
+          "owned_paths": [
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/chat",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/BenchmarkRunner.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/BenchmarkReportJson.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/ToolCallProbeSuite.kt",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/chat",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark"
+          ],
+          "title": "Shared ChatSessionController, BenchmarkRunner & ToolCallProbeSuite"
+        },
+        {
+          "acceptance_criteria": [
+            "AC-6",
+            "AC-7"
+          ],
+          "depends_on": [
+            "T-01",
+            "T-02",
+            "T-03"
+          ],
+          "id": "T-05",
+          "instructions": "Implement the Android LiteRT-LM runtime driver (`com.google.ai.edge.litertlm:litertlm-android`), memory sampler, and unit tests in `androidApp/src/main/kotlin/com/cinchrt/app/runtime/`.\n\nAPI & Invariant Reference for LiteRT-LM (`com.google.ai.edge.litertlm`):\n- `EngineConfig(modelPath = request.modelPath, backend = ..., cacheDir = request.cacheDir, maxNumTokens = request.maxTokens)`\n- `Backend.CPU(threadCount = request.cpuThreads)`, `Backend.GPU()`, `Backend.NPU(nativeLibraryDir = context.applicationInfo.nativeLibraryDir)`\n- `val engine = Engine(config); engine.initialize()` MUST run on `Dispatchers.IO` (never Main thread).\n- `val conversationConfig = ConversationConfig(samplerConfig = SamplerConfig(topK = genConfig.topK, temperature = genConfig.temperature.toDouble()))`\n- `engine.createConversation(conversationConfig).use { conv -> conv.sendMessageAsync(Message.of(prompt)).collect { msg -> ... } }` (extract text via `msg.toString()` or `Content.Text` depending on resolved artifact signature, verified at compile time).\n- `engine.close()` MUST run inside `withContext(NonCancellable + ioDispatcher)` when unloading or switching models.\n\n1. **`MemorySampler.kt`**:\n   - Interface `DeviceMemoryMonitor` + Android `AndroidDeviceMemoryMonitor(context: Context)`:\n     * `deviceTotalRamMb(): Long` and `deviceAvailableRamMb(): Long` via `ActivityManager.MemoryInfo`.\n     * `currentProcessMemoryMb(): Long` combining native heap (`Debug.getNativeHeapAllocatedSize()`) + Dalvik/JVM heap (`Runtime.getRuntime().totalMemory() - freeMemory()`) / PSS estimate.\n\n2. **`LiteRtLmClient.kt` & `LiteRtLmBackendEngineFactory.kt`**:\n   - Define a thin testable `LiteRtLmSessionAdapter` / `LiteRtLmClient` wrapping `Engine` + `Conversation` SDK calls, plus `SdkLiteRtLmClient(context: Context)` bound to `com.google.ai.edge.litertlm`.\n   - Implement `LiteRtLmBackendEngineFactory` (`BackendEngineFactory`) mapping `HardwareBackend.NPU/GPU/CPU` to `Backend.NPU/GPU/CPU`, executing `initialize()` and `close()` on injected `ioDispatcher` (`Dispatchers.IO`), measuring TTFT, prefill/decode tok/s (estimating token counts consistently or using SDK metadata if provided), sampling peak memory via `DeviceMemoryMonitor`, supporting cooperative coroutine cancellation (closing active conversation), and releasing native resources deterministically on `close()`.\n   - Provide `LiteRtLmInferenceEngine` factory helper combining `BackendResolver`, `ActiveEngineManager`, and `LiteRtLmBackendEngineFactory`.\n\n3. **Unit Tests (`androidApp/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmInferenceEngineTest.kt`)**:\n   - Using a fake/spy `LiteRtLmSessionAdapter` (and verifying SDK class compilation via `assembleDebug` + unit tests):\n     * Verify `HardwareBackend.NPU/GPU/CPU` map to the expected backend config and pass `nativeLibraryDir`.\n     * Verify `initialize()` runs off the main thread (`ioDispatcher`).\n     * Verify `Auto` fallback (`NPU` fails -> `GPU` succeeds -> `fallbackHistory` populated) and `Strict(NPU)` failure without downgrade.\n     * Verify coroutine cancellation during `generateStream` and deterministic native `close()` on `unload()` / model switch.",
+          "owned_paths": [
+            "androidApp/src/main/kotlin/com/cinchrt/app/runtime",
+            "androidApp/src/test/kotlin/com/cinchrt/app/runtime"
+          ],
+          "title": "Android LiteRT-LM Runtime Adapter & Memory Sampler"
+        },
+        {
+          "acceptance_criteria": [
+            "AC-3",
+            "AC-4",
+            "AC-5",
+            "AC-9"
+          ],
+          "depends_on": [
+            "T-01",
+            "T-02"
+          ],
+          "id": "T-06",
+          "instructions": "Implement the Android Model Manager backend (Keystore HF token store, host allowlisting, resumable HTTP Range download + SHA-256 verification + WorkManager orchestration, SAF `.litertlm` importer, and atomic local JSON persistence repositories) in `androidApp/src/main/kotlin/com/cinchrt/app/{models,storage}/`.\n\n1. **Keystore HF Token & Host Allowlist (`models/HfTokenStore.kt`, `models/HostAllowlist.kt`, `models/HfAuthInterceptor.kt`)**:\n   - `HfTokenStore` interface + `KeystoreHfTokenStore(context: Context, keyAlias: String = \"cinchrt_hf_pat\")`:\n     * Encrypts/decrypts optional Hugging Face PAT using `AndroidKeyStore` (`AES/GCM/NoPadding`, fresh 12-byte IV per write stored alongside Base64 ciphertext in `MODE_PRIVATE` SharedPreferences or app-private file).\n     * `saveToken`, `getToken`, `clearToken`, `hasToken`, and `redactSecrets(text: String): String`. Never logs tokens or writes plaintext.\n   - `HostAllowlist`: `isAllowlistedHost(url: HttpUrl): Boolean` returns `true` ONLY when `url.isHttps` and (`host == \"huggingface.co\"` || `host == \"hf.co\"` || `host.endsWith(\".huggingface.co\")`).\n   - `HfAuthClient`: Build OkHttp client with `followRedirects(false)` and an explicit bounded redirect loop (or `NetworkInterceptor`) that attaches `Authorization: Bearer <token>` ONLY to allowlisted HTTPS Hugging Face hosts and **strips** `Authorization` on any cross-domain redirect (e.g., CDN/S3/CloudFront pre-signed URLs). Never logs token values in exceptions.\n\n2. **Resumable Download & SHA-256 Verification (`models/ResumableDownloadEngine.kt`, `models/ModelDownloadWorker.kt`, `models/ModelDownloadManager.kt`)**:\n   - `ResumableDownloadEngine` (pure JVM/OkHttp testable against `MockWebServer` without requiring live WorkManager IPC):\n     * Sanitizes `modelId` using `ModelPathSanitizer`, checks free disk space (`usableSpace`), writes to `modelsDir/tmp/<sanitizedId>.part`.\n     * Sends `Range: bytes=<offset>-` when `.part` has `offset > 0`; handles `206 Partial Content` (append), `200 OK` (truncate and write from 0), and `416` (re-verify or restart cleanly).\n     * Emits monotonic `DownloadProgress` states (`QUEUED`, `DOWNLOADING`, `PAUSED`, `VERIFYING`, `READY`, `FAILED`).\n     * Supports pause/cancel cooperatively via cancellation flag / `CancellationException`.\n     * On transfer completion, streams SHA-256 over the `.part` file; if SHA-256 mismatches expected manifest hash, **deletes or quarantines** the corrupt `.part` file and emits `FAILED`; if SHA-256 matches, atomically moves/renames to `modelsDir/<sanitizedId>.litertlm` and registers `InstalledModelRecord(source = ModelSource.CATALOG_DOWNLOAD)` in `InstalledModelsRepository`.\n   - `ModelDownloadWorker` (`CoroutineWorker`) + `ModelDownloadManager` (WorkManager enqueue/pause/resume/cancel, active state flow, delete installed model, cleanup failed `.part` files, calculate disk usage).\n\n3. **SAF `.litertlm` Importer (`models/SafModelImporter.kt`)**:\n   - Uses `DocumentFile` / `ContentResolver.openInputStream(uri)` (with a thin testable stream-source abstraction).\n   - Validates `.litertlm` extension via `ModelPathSanitizer.sanitizeImportedFilename`, verifies non-empty readable stream and disk space, streams to `modelsDir/imported_<timestamp>_<sanitizedName>.litertlm` while computing SHA-256 (deleting partial file on failure), and persists `InstalledModelRecord(source = ModelSource.LOCAL_IMPORT)` in `InstalledModelsRepository`.\n\n4. **Local JSON Repositories (`storage/InstalledModelsRepository.kt`, `storage/BenchmarkHistoryStore.kt`)**:\n   - Atomic temp-file write + rename into `filesDir/installed_models.json` and `filesDir/benchmark_history.json` using `kotlinx.serialization`.\n   - Observe via `StateFlow`, survive reloads across app restarts, support delete/cleanup and listing historical `BenchmarkReport` entries for side-by-side comparison.\n\n5. **Unit Tests (`androidApp/src/test/kotlin/com/cinchrt/app/{models,storage}/`)**:\n   - `ResumableDownloadEngineTest.kt`: Uses OkHttp `MockWebServer` to verify `Range` resume from partial `.part` file, monotonic progress states (`QUEUED` -> `DOWNLOADING` -> `VERIFYING` -> `READY`), SHA-256 pass + atomic promotion, and SHA-256 mismatch rejection deleting/quarantining corrupt file.\n   - `HfTokenStoreTest.kt`: Uses Robolectric `@Config(sdk = [34])` / Keystore test helper to verify save/read/clear, verify raw prefs/file contains no plaintext token, and verify redaction.\n   - `HostAllowlistInterceptorTest.kt`: Uses `MockWebServer` (or fake HTTPS/HTTP interceptor harness) to verify `Authorization: Bearer` is sent ONLY to `huggingface.co` / `*.huggingface.co` / `hf.co`, stripped on redirects to external CDN hosts, omitted on non-HF hosts, and never emitted in error strings.\n   - `SafModelImporterTest.kt`: Verifies valid `.litertlm` import + SHA-256 + `LOCAL_IMPORT` registration, and rejects wrong extensions, empty streams, and traversal filenames.\n   - `BenchmarkHistoryStoreTest.kt`: Verifies persistence across store reloads and `schemaVersion = 1` JSON round-trip.",
+          "owned_paths": [
+            "androidApp/src/main/kotlin/com/cinchrt/app/models",
+            "androidApp/src/main/kotlin/com/cinchrt/app/storage",
+            "androidApp/src/test/kotlin/com/cinchrt/app/models",
+            "androidApp/src/test/kotlin/com/cinchrt/app/storage"
+          ],
+          "title": "Android Model Manager Backend: Downloads, HF Auth, SAF Import & JSON Stores"
+        }
+      ],
+      "wave_index": 3
+    },
+    {
+      "tasks": [
+        {
+          "acceptance_criteria": [
+            "AC-1",
+            "AC-8",
+            "AC-9",
+            "AC-11"
+          ],
+          "depends_on": [
+            "T-04",
+            "T-05",
+            "T-06"
+          ],
+          "id": "T-07",
+          "instructions": "Implement manual DI (`AppContainer`), lifecycle-surviving ViewModels, and Material 3 Adaptive Compose UI (Models, Chat, Benchmark) for compact phones and unfolded Pixel Fold dual-pane layouts, then run full end-to-end verification.\n\n1. **`AppContainer.kt` & `MainActivity.kt` (`androidApp/src/main/kotlin/com/cinchrt/app/`)**:\n   - `AppContainer`: Manual constructor DI wiring `CatalogLoader`, `RamCompatibilityClassifier`, `AndroidDeviceMemoryMonitor`, `KeystoreHfTokenStore`, `InstalledModelsRepository`, `BenchmarkHistoryStore`, `ModelDownloadManager`, `SafModelImporter`, `InferenceEngine` (`LiteRtLmInferenceEngine`), `ChatSessionController`, `BenchmarkRunner`, and `ToolCallProbeSuite`. Expose an internal/testable factory hook so Robolectric UI tests can supply `FakeInferenceEngine` and temporary test directories without touching production singletons.\n   - Hold `AppContainer` via an application-scoped singleton/provider (`AppContainerHolder`) so ViewModels created via `ViewModelProvider.Factory` retain active chat/benchmark/download state seamlessly across fold/unfold configuration changes.\n   - `MainActivity.kt`: Enable edge-to-edge (`enableEdgeToEdge()`), host `CinchRtTheme` and `CinchRtApp` with retained `ModelsViewModel`, `ChatViewModel`, `BenchmarkViewModel`.\n\n2. **Material 3 Adaptive UI & ViewModels (`androidApp/src/main/kotlin/com/cinchrt/app/ui/`)**:\n   - **Adaptive Shell (`ui/navigation/CinchRtApp.kt` + `ui/theme/Theme.kt`)**:\n     * Use `NavigationSuiteScaffold` (`androidx.compose.material3.adaptive.navigationsuite`) with `Models`, `Chat`, `Benchmark` destinations (bottom bar on compact `widthDp = 412`, navigation rail on expanded `widthDp = 840`).\n     * Detect `currentWindowAdaptiveInfo().windowSizeClass` (`WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND` / 840dp vs compact 412dp) and render dual-pane adaptive layouts (`ListDetailPaneScaffold` or clean responsive split-pane with `weight(0.42f)` / `weight(0.58f)`) on unfolded/expanded screens and single-pane flows on compact screens.\n   - **Models Destination (`ui/models/ModelsViewModel.kt`, `ui/models/ModelsScreen.kt`)**:\n     * Show device total/available RAM header, disk storage used by models, and \"Clean Partial Downloads\" action.\n     * Show curated catalog cards with `Recommended` / `Tight Fit` / `Experimental / High-RAM` badges, download/pause/resume/cancel/delete controls, progress bar + status (`QUEUED`, `DOWNLOADING`, `PAUSED`, `VERIFYING`, `READY`, `FAILED`), and explicit confirmation dialog before loading high-RAM models (>75% RAM or `EXPERIMENTAL_HIGH_RAM`).\n     * Optional Hugging Face PAT secure token modal (save / replace / clear masked token, explaining allowlisted HF hosts only).\n     * Local `.litertlm` SAF import button (`ActivityResultContracts.OpenDocument`) delegating to `SafModelImporter` and surfacing clear validation errors.\n   - **Chat Destination (`ui/chat/ChatViewModel.kt`, `ui/chat/ChatScreen.kt`)**:\n     * Installed model selector, backend mode selector (`Auto (NPU -> GPU -> CPU)` default, or explicit backend), sampling sliders/fields (`temperature`, `topK`, `maxOutputTokens`), high-RAM confirmation prompt before loading >75% RAM models.\n     * Live telemetry banner displaying `activeBackend`, fallback badge (`NPU -> GPU: <reason>`) when applicable, `TTFT (ms)`, `prefill tok/s`, `decode tok/s`, and `peak memory (MB)`.\n     * Streaming conversation list + message composer + Send / Stop Generation controls.\n   - **Benchmark Destination (`ui/benchmark/BenchmarkViewModel.kt`, `ui/benchmark/BenchmarkScreen.kt`)**:\n     * Installed model selector, **strict** backend selector (`CPU`, `GPU`, `NPU`), Run Performance Benchmark button, and Run Dry-Run Tool-Call Probe toggle/button.\n     * Structured diagnostic card when strict backend returns `BACKEND_UNAVAILABLE` (showing exact requested backend failure without silent downgrade).\n     * Historical runs list + side-by-side comparison panel (comparing two selected runs across models/backends) + Export JSON actions via Android Share (`FileProvider` URI from `${applicationId}.fileprovider` in `cacheDir/exports/`) and SAF Save (`ActivityResultContracts.CreateDocument(\"application/json\")`).\n\n3. **Compose UI & Robolectric Tests (`androidApp/src/test/kotlin/com/cinchrt/app/ui/`)**:\n   - Use `@Config(sdk = [34])` on Robolectric test classes (matches locally cached `14-robolectric-10818077-i7`).\n   - `AdaptiveAppNavigationTest.kt`:\n     * Verify Models, Chat, Benchmark destinations render and switch cleanly under compact (`@Config(sdk = [34], qualifiers = \"w412dp-h915dp\")`, folded phone) and expanded (`@Config(sdk = [34], qualifiers = \"w840dp-h900dp\")`, unfolded Pixel Fold dual-pane) configurations.\n     * Verify active ViewModel state (e.g., chat turn or benchmark selection) survives activity configuration change / `recreate()`.\n   - `ChatAndBenchmarkUiTest.kt`: Verify streaming chat + telemetry banner and benchmark run + side-by-side comparison + JSON export generation using `FakeInferenceEngine`.\n\n4. **Full Verification Gate (AC-1)**:\n   - Run `.\\gradlew.bat :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --no-daemon` and confirm all tasks pass cleanly and produce `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.",
+          "owned_paths": [
+            "androidApp/src/main/kotlin/com/cinchrt/app/AppContainer.kt",
+            "androidApp/src/main/kotlin/com/cinchrt/app/MainActivity.kt",
+            "androidApp/src/main/kotlin/com/cinchrt/app/ui",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui"
+          ],
+          "title": "Android AppContainer, ViewModels & Material 3 Adaptive Compose UI"
+        }
+      ],
+      "wave_index": 4
+    }
+  ]
+}

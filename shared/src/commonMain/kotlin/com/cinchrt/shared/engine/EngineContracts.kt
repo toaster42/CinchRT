@@ -1,0 +1,52 @@
+package com.cinchrt.shared.engine
+
+import com.cinchrt.shared.model.BackendPolicy
+import com.cinchrt.shared.model.FallbackAttempt
+import com.cinchrt.shared.model.GenerationTelemetry
+import com.cinchrt.shared.model.HardwareBackend
+import kotlinx.coroutines.flow.Flow
+
+data class EngineLoadRequest(
+    val modelId: String,
+    val modelPath: String,
+    val cacheDir: String,
+    val backendPolicy: BackendPolicy,
+    val maxTokens: Int = 2048,
+    val cpuThreads: Int = 4
+)
+
+data class GenerationConfig(
+    val maxOutputTokens: Int = 512,
+    val temperature: Float = 0.2f,
+    val topK: Int = 40
+)
+
+sealed interface TokenStreamEvent {
+    data class Token(val text: String, val elapsedMs: Long) : TokenStreamEvent
+    data class Completed(val fullText: String, val telemetry: GenerationTelemetry) : TokenStreamEvent
+    data class Failed(val errorCode: String, val message: String) : TokenStreamEvent
+}
+
+interface BackendEngineFactory {
+    suspend fun open(request: EngineLoadRequest, backend: HardwareBackend): LoadedBackendEngine
+}
+
+interface LoadedBackendEngine {
+    val backend: HardwareBackend
+    fun generateStream(prompt: String, config: GenerationConfig): Flow<TokenStreamEvent>
+    suspend fun close()
+}
+
+interface InferenceEngine {
+    val activeBackend: HardwareBackend?
+    val fallbackHistory: List<FallbackAttempt>
+    suspend fun load(request: EngineLoadRequest): Result<HardwareBackend>
+    fun generateStream(prompt: String, config: GenerationConfig): Flow<TokenStreamEvent>
+    suspend fun unload()
+}
+
+class BackendUnavailableException(
+    val requestedBackend: HardwareBackend?,
+    val attempts: List<FallbackAttempt>,
+    override val message: String
+) : Exception(message)

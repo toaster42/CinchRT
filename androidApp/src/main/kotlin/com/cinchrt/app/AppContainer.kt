@@ -1,0 +1,286 @@
+package com.cinchrt.app
+
+import android.content.Context
+import android.os.Build
+import androidx.annotation.VisibleForTesting
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.work.WorkManager
+import com.cinchrt.app.models.AndroidSafStreamSource
+import com.cinchrt.app.models.HfAuthClient
+import com.cinchrt.app.models.HfTokenStore
+import com.cinchrt.app.models.KeystoreHfTokenStore
+import com.cinchrt.app.models.ModelDownloadManager
+import com.cinchrt.app.models.ModelDownloadWorker
+import com.cinchrt.app.models.SafModelImporter
+import com.cinchrt.app.models.SafStreamSource
+import com.cinchrt.app.runtime.AndroidDeviceMemoryMonitor
+import com.cinchrt.app.runtime.DeviceMemoryMonitor
+import com.cinchrt.app.runtime.LiteRtLmInferenceEngine
+import com.cinchrt.app.storage.BenchmarkHistoryStore
+import com.cinchrt.app.storage.InstalledModelsRepository
+import com.cinchrt.app.ui.benchmark.BenchmarkViewModel
+import com.cinchrt.app.ui.chat.ChatViewModel
+import com.cinchrt.app.ui.models.ModelsViewModel
+import com.cinchrt.shared.benchmark.BenchmarkRunner
+import com.cinchrt.shared.benchmark.ToolCallProbeSuite
+import com.cinchrt.shared.catalog.CatalogLoader
+import com.cinchrt.shared.chat.ChatSessionController
+import com.cinchrt.shared.engine.InferenceEngine
+import com.cinchrt.shared.model.ModelCatalogEntry
+import com.cinchrt.shared.model.RamCompatibilityClassifier
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
+
+/**
+ * Manual dependency injection container holding CinchRT's application-scoped services,
+ * repositories, runtime engine, and ViewModel factory.
+ */
+class AppContainer internal constructor(
+    val appContext: Context,
+    val filesDir: File,
+    val cacheDir: File,
+    val modelsDir: File,
+    val catalogLoader: CatalogLoader,
+    val catalogEntries: List<ModelCatalogEntry>,
+    val ramCompatibilityClassifier: RamCompatibilityClassifier,
+    val memoryMonitor: DeviceMemoryMonitor,
+    val hfTokenStore: HfTokenStore,
+    val installedModelsRepository: InstalledModelsRepository,
+    val benchmarkHistoryStore: BenchmarkHistoryStore,
+    val modelDownloadManager: ModelDownloadManager,
+    val safModelImporter: SafModelImporter,
+    val inferenceEngine: InferenceEngine,
+    val toolCallProbeSuite: ToolCallProbeSuite,
+    val chatSessionController: ChatSessionController,
+    val benchmarkRunner: BenchmarkRunner,
+    val deviceModelName: String,
+    val appScope: CoroutineScope,
+) {
+    val viewModelFactory: ViewModelProvider.Factory by lazy {
+        CinchRtViewModelFactory(this)
+    }
+
+    companion object {
+        fun createProduction(context: Context): AppContainer {
+            val appContext = context.applicationContext ?: context
+            val filesDir = appContext.filesDir
+            val cacheDir = appContext.cacheDir
+            val modelsDir = File(filesDir, ModelDownloadWorker.MODELS_DIR_NAME).apply { mkdirs() }
+            val catalogLoader = CatalogLoader
+            val catalogEntries = catalogLoader.loadDefault()
+            val ramClassifier = RamCompatibilityClassifier
+            val memoryMonitor = AndroidDeviceMemoryMonitor(appContext)
+            val hfTokenStore = KeystoreHfTokenStore(appContext)
+            val installedModelsRepository = InstalledModelsRepository(filesDir)
+            val benchmarkHistoryStore = BenchmarkHistoryStore(filesDir)
+            val modelDownloadManager = ModelDownloadManager(
+                context = appContext,
+                installedModelsRepository = installedModelsRepository,
+                hfTokenStore = hfTokenStore,
+                modelsDir = modelsDir,
+            )
+            val safModelImporter = SafModelImporter(
+                context = appContext,
+                modelsDir = modelsDir,
+                installedModelsRepository = installedModelsRepository,
+            )
+            val inferenceEngine = LiteRtLmInferenceEngine.create(
+                context = appContext,
+                memoryMonitor = memoryMonitor,
+                ioDispatcher = Dispatchers.IO,
+            )
+            val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            val chatSessionController = ChatSessionController(
+                engine = inferenceEngine,
+                scope = appScope,
+            )
+            val benchmarkRunner = BenchmarkRunner(engine = inferenceEngine)
+
+            return AppContainer(
+                appContext = appContext,
+                filesDir = filesDir,
+                cacheDir = cacheDir,
+                modelsDir = modelsDir,
+                catalogLoader = catalogLoader,
+                catalogEntries = catalogEntries,
+                ramCompatibilityClassifier = ramClassifier,
+                memoryMonitor = memoryMonitor,
+                hfTokenStore = hfTokenStore,
+                installedModelsRepository = installedModelsRepository,
+                benchmarkHistoryStore = benchmarkHistoryStore,
+                modelDownloadManager = modelDownloadManager,
+                safModelImporter = safModelImporter,
+                inferenceEngine = inferenceEngine,
+                toolCallProbeSuite = ToolCallProbeSuite,
+                chatSessionController = chatSessionController,
+                benchmarkRunner = benchmarkRunner,
+                deviceModelName = resolveDeviceModelName(),
+                appScope = appScope,
+            )
+        }
+
+        @VisibleForTesting
+        internal fun createForTesting(
+            context: Context,
+            filesDir: File,
+            cacheDir: File,
+            inferenceEngine: InferenceEngine,
+            memoryMonitor: DeviceMemoryMonitor = AndroidDeviceMemoryMonitor(context),
+            hfTokenStore: HfTokenStore = KeystoreHfTokenStore(context),
+            safStreamSource: SafStreamSource = AndroidSafStreamSource(context),
+            workManager: WorkManager = WorkManager.getInstance(context.applicationContext ?: context),
+            catalogEntries: List<ModelCatalogEntry> = CatalogLoader.loadDefault(),
+            deviceModelName: String = "Pixel Fold (Test)",
+            mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+            benchmarkRunner: BenchmarkRunner = BenchmarkRunner(engine = inferenceEngine),
+        ): AppContainer {
+            val appContext = context.applicationContext ?: context
+            filesDir.mkdirs()
+            cacheDir.mkdirs()
+            val modelsDir = File(filesDir, ModelDownloadWorker.MODELS_DIR_NAME).apply { mkdirs() }
+            val installedModelsRepository = InstalledModelsRepository(filesDir)
+            val benchmarkHistoryStore = BenchmarkHistoryStore(filesDir)
+            val modelDownloadManager = ModelDownloadManager(
+                context = appContext,
+                installedModelsRepository = installedModelsRepository,
+                hfTokenStore = hfTokenStore,
+                modelsDir = modelsDir,
+                workManager = workManager,
+                hfAuthClient = HfAuthClient(hfTokenStore),
+            )
+            val safModelImporter = SafModelImporter(
+                modelsDir = modelsDir,
+                streamSource = safStreamSource,
+                installedModelsRepository = installedModelsRepository,
+            )
+            val appScope = CoroutineScope(SupervisorJob() + mainDispatcher)
+            val chatSessionController = ChatSessionController(
+                engine = inferenceEngine,
+                scope = appScope,
+            )
+
+            return AppContainer(
+                appContext = appContext,
+                filesDir = filesDir,
+                cacheDir = cacheDir,
+                modelsDir = modelsDir,
+                catalogLoader = CatalogLoader,
+                catalogEntries = catalogEntries,
+                ramCompatibilityClassifier = RamCompatibilityClassifier,
+                memoryMonitor = memoryMonitor,
+                hfTokenStore = hfTokenStore,
+                installedModelsRepository = installedModelsRepository,
+                benchmarkHistoryStore = benchmarkHistoryStore,
+                modelDownloadManager = modelDownloadManager,
+                safModelImporter = safModelImporter,
+                inferenceEngine = inferenceEngine,
+                toolCallProbeSuite = ToolCallProbeSuite,
+                chatSessionController = chatSessionController,
+                benchmarkRunner = benchmarkRunner,
+                deviceModelName = deviceModelName,
+                appScope = appScope,
+            )
+        }
+
+        private fun resolveDeviceModelName(): String {
+            val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+            val model = Build.MODEL?.trim().orEmpty()
+            return when {
+                manufacturer.isBlank() && model.isBlank() -> "Android Device"
+                model.startsWith(manufacturer, ignoreCase = true) -> model
+                manufacturer.isBlank() -> model
+                else -> "$manufacturer $model"
+            }
+        }
+    }
+}
+
+/**
+ * Application-scoped singleton holder so ViewModels and active session/download/benchmark state
+ * survive fold/unfold configuration changes cleanly, while allowing isolated test overrides.
+ */
+object AppContainerHolder {
+    @Volatile
+    private var instance: AppContainer? = null
+
+    @Volatile
+    private var testFactory: ((Context) -> AppContainer)? = null
+
+    fun get(context: Context): AppContainer {
+        instance?.let { return it }
+        return synchronized(this) {
+            instance ?: run {
+                val appContext = context.applicationContext ?: context
+                val created = testFactory?.invoke(appContext)
+                    ?: AppContainer.createProduction(appContext)
+                instance = created
+                created
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun setTestFactory(factory: ((Context) -> AppContainer)?) {
+        synchronized(this) {
+            testFactory = factory
+            instance = null
+        }
+    }
+
+    @VisibleForTesting
+    internal fun setForTesting(container: AppContainer?) {
+        synchronized(this) {
+            testFactory = null
+            instance = container
+        }
+    }
+
+    @VisibleForTesting
+    internal fun reset() {
+        synchronized(this) {
+            testFactory = null
+            instance = null
+        }
+    }
+}
+
+internal class CinchRtViewModelFactory(
+    private val container: AppContainer,
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
+        modelClass.isAssignableFrom(ModelsViewModel::class.java) -> ModelsViewModel(
+            catalogEntries = container.catalogEntries,
+            ramClassifier = container.ramCompatibilityClassifier,
+            memoryMonitor = container.memoryMonitor,
+            hfTokenStore = container.hfTokenStore,
+            installedModelsRepository = container.installedModelsRepository,
+            modelDownloadManager = container.modelDownloadManager,
+            safModelImporter = container.safModelImporter,
+        ) as T
+
+        modelClass.isAssignableFrom(ChatViewModel::class.java) -> ChatViewModel(
+            chatSessionController = container.chatSessionController,
+            installedModelsRepository = container.installedModelsRepository,
+            memoryMonitor = container.memoryMonitor,
+            ramClassifier = container.ramCompatibilityClassifier,
+            cacheDir = container.cacheDir,
+        ) as T
+
+        modelClass.isAssignableFrom(BenchmarkViewModel::class.java) -> BenchmarkViewModel(
+            benchmarkRunner = container.benchmarkRunner,
+            benchmarkHistoryStore = container.benchmarkHistoryStore,
+            installedModelsRepository = container.installedModelsRepository,
+            memoryMonitor = container.memoryMonitor,
+            chatSessionController = container.chatSessionController,
+            cacheDir = container.cacheDir,
+            deviceModelName = container.deviceModelName,
+        ) as T
+
+        else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+    }
+}
