@@ -1,15 +1,28 @@
 package com.cinchrt.shared.chat
 
+import com.cinchrt.shared.agent.HitlApprovalMode
+import com.cinchrt.shared.agent.ToolApprovalState
+import com.cinchrt.shared.agent.ToolCallStatus
 import com.cinchrt.shared.engine.EngineLoadRequest
 import com.cinchrt.shared.engine.FakeInferenceConfig
 import com.cinchrt.shared.engine.FakeInferenceEngine
+import com.cinchrt.shared.engine.FakeStreamChunk
 import com.cinchrt.shared.engine.GenerationConfig
 import com.cinchrt.shared.engine.InferenceEngine
 import com.cinchrt.shared.engine.TokenStreamEvent
+import com.cinchrt.shared.execution.CommandExecutionResult
+import com.cinchrt.shared.execution.CommandExecutor
+import com.cinchrt.shared.execution.CommandRequest
+import com.cinchrt.shared.execution.TermuxEnvironmentStatus
+import com.cinchrt.shared.execution.TermuxReadinessStatus
 import com.cinchrt.shared.model.BackendPolicy
 import com.cinchrt.shared.model.FallbackAttempt
 import com.cinchrt.shared.model.GenerationTelemetry
 import com.cinchrt.shared.model.HardwareBackend
+import com.cinchrt.shared.tools.CoreCodingTools
+import com.cinchrt.shared.workspace.WorkspaceFileEntry
+import com.cinchrt.shared.workspace.WorkspaceFileSystem
+import com.cinchrt.shared.workspace.WorkspacePathConfiner
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +33,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -438,5 +453,273 @@ class ChatSessionControllerTest {
         assertFalse(assistantTurn.isStreaming)
         assertFalse(assistantTurn.wasCancelled)
         assertNull(assistantTurn.telemetry)
+    }
+
+    private class InMemoryChatWorkspaceFs(
+        initialFiles: Map<String, String> = emptyMap()
+    ) : WorkspaceFileSystem {
+        val files = initialFiles.mapValues { (_, v) -> v.encodeToByteArray() }.toMutableMap()
+        var writeCount = 0
+
+        override suspend fun listFiles(
+            relativePath: String,
+            maxDepth: Int,
+            includeHidden: Boolean
+        ): Result<List<WorkspaceFileEntry>> = runCatching {
+            val normalizedRoot = WorkspacePathConfiner.normalizeRelativePath(relativePath, allowRoot = true)
+                .getOrThrow()
+            files.entries
+                .filter { (path, _) ->
+                    normalizedRoot.isEmpty() || path == normalizedRoot || path.startsWith("$normalizedRoot/")
+                }
+                .map { (path, bytes) ->
+                    WorkspaceFileEntry(relativePath = path, isDirectory = false, sizeBytes = bytes.size.toLong())
+                }
+                .sortedBy { it.relativePath }
+        }
+
+        override suspend fun readFileBytes(relativePath: String, maxBytes: Int): Result<ByteArray> = runCatching {
+            val normalized = WorkspacePathConfiner.normalizeRelativePath(relativePath, allowRoot = false)
+                .getOrThrow()
+            files[normalized] ?: error("File not found: $normalized")
+        }
+
+        override suspend fun writeFileBytes(relativePath: String, bytes: ByteArray): Result<Unit> = runCatching {
+            val normalized = WorkspacePathConfiner.normalizeRelativePath(relativePath, allowRoot = false)
+                .getOrThrow()
+            files[normalized] = bytes
+            writeCount += 1
+        }
+
+        override suspend fun exists(relativePath: String): Boolean = relativePath in files
+
+        fun readText(path: String): String = files[path]?.decodeToString().orEmpty()
+    }
+
+    private class NoOpChatCommandExecutor : CommandExecutor {
+        override suspend fun checkEnvironment(): TermuxEnvironmentStatus = TermuxEnvironmentStatus(
+            status = TermuxReadinessStatus.READY,
+            termuxInstalled = true,
+            runCommandPermissionGranted = true,
+            externalAppsConfirmed = true,
+            diagnosticMessage = "Ready"
+        )
+
+        override suspend fun execute(request: CommandRequest): CommandExecutionResult =
+            CommandExecutionResult(exitCode = 0, stdout = "ok", stderr = "")
+    }
+
+    @Test
+    fun standardModeStreamsNativeThinkingTokensAndInlineThinkTagsSeparatelyFromAnswer() = runTest {
+        val engine = FakeInferenceEngine(
+            FakeInferenceConfig(
+                scriptedChunks = mapOf(
+                    "native thought" to listOf(
+                        FakeStreamChunk.Thinking("Check invariant 1."),
+                        FakeStreamChunk.Thinking(" Check invariant 2."),
+                        FakeStreamChunk.Answer("Final "),
+                        FakeStreamChunk.Answer("answer.")
+                    ),
+                    "inline think" to listOf(
+                        FakeStreamChunk.Answer("<th"),
+                        FakeStreamChunk.Answer("ink>Plan step"),
+                        FakeStreamChunk.Answer("s</th"),
+                        FakeStreamChunk.Answer("ink>Clean output.")
+                    )
+                ),
+                ttftMs = 15L,
+                perTokenDelayMs = 10L
+            )
+        )
+        val controller = ChatSessionController(
+            engine = engine,
+            scope = this,
+            clockMs = { 5000L },
+            tokenBatchIntervalMs = 0L
+        )
+        assertTrue(controller.loadModel(loadRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
+
+        // 1) Native ThinkingToken stream
+        controller.sendMessage("native thought")
+        advanceTimeBy(16L)
+        runCurrent()
+        val midTurn = controller.uiState.value.messages.last()
+        assertTrue(midTurn.isThinking)
+        assertEquals("Check invariant 1.", midTurn.thinkingText)
+        assertEquals("", midTurn.text)
+
+        advanceUntilIdle()
+        val nativeDone = controller.uiState.value.messages.last()
+        assertFalse(nativeDone.isThinking)
+        assertEquals("Check invariant 1. Check invariant 2.", nativeDone.thinkingText)
+        assertTrue(nativeDone.thinkingDurationMs > 0L)
+        assertEquals("Final answer.", nativeDone.text)
+
+        // 2) Inline <think>...</think> split across partial tag boundaries
+        controller.sendMessage("inline think")
+        advanceUntilIdle()
+        val inlineDone = controller.uiState.value.messages.last()
+        assertFalse(inlineDone.isThinking)
+        assertEquals("Plan steps", inlineDone.thinkingText)
+        assertEquals("Clean output.", inlineDone.text)
+    }
+
+    @Test
+    fun agentModeExecutesMultiStepReadAndHitlApproveAndRejectFlows() = runTest {
+        val fs = InMemoryChatWorkspaceFs(mapOf("App.kt" to "val count = 1\n"))
+        val registry = CoreCodingTools.createRegistry(
+            fileSystem = fs,
+            commandExecutor = NoOpChatCommandExecutor()
+        )
+        var step = 0
+        val engine = FakeInferenceEngine(
+            FakeInferenceConfig(
+                chunkMatcher = { _ ->
+                    when (step++) {
+                        0 -> listOf(
+                            FakeStreamChunk.Thinking("Reading App.kt"),
+                            FakeStreamChunk.ToolCall(
+                                toolName = "read_file",
+                                arguments = buildJsonObject { put("path", "App.kt") }
+                            )
+                        )
+                        1 -> listOf(
+                            FakeStreamChunk.Answer(
+                                """{"tool": "apply_patch", "arguments": {"path": "App.kt", "patch": "@@ -1 +1 @@\n-val count = 1\n+val count = 2\n"}}"""
+                            )
+                        )
+                        2 -> listOf(FakeStreamChunk.Answer("Updated count to 2."))
+                        3 -> listOf(
+                            FakeStreamChunk.ToolCall(
+                                toolName = "apply_patch",
+                                arguments = buildJsonObject {
+                                    put("path", "App.kt")
+                                    put("patch", "@@ -1 +1 @@\n-val count = 2\n+val count = 99\n")
+                                }
+                            )
+                        )
+                        else -> listOf(FakeStreamChunk.Answer("Left count at 2 after rejection."))
+                    }
+                },
+                ttftMs = 10L,
+                perTokenDelayMs = 5L
+            )
+        )
+
+        var clock = 10_000L
+        val controller = ChatSessionController(
+            engine = engine,
+            scope = this,
+            clockMs = { clock += 10L; clock },
+            tokenBatchIntervalMs = 0L,
+            toolRegistryProvider = { registry }
+        )
+        assertTrue(controller.loadModel(loadRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
+        controller.setAgentMode(true)
+        controller.setHitlApprovalMode(HitlApprovalMode.AUTO_READ_GATE_MUTATING)
+        assertTrue(controller.uiState.value.agentModeEnabled)
+        assertEquals(HitlApprovalMode.AUTO_READ_GATE_MUTATING, controller.uiState.value.hitlApprovalMode)
+
+        // Turn 1: read_file auto-runs -> apply_patch pauses for approval -> Approve
+        controller.sendMessage("Increment count")
+        advanceUntilIdle()
+
+        val pendingCallId = assertNotNull(controller.uiState.value.pendingApprovalCallId)
+        assertTrue(controller.uiState.value.isGenerating)
+        assertEquals(0, fs.writeCount)
+
+        controller.approveToolCall(pendingCallId)
+        advanceUntilIdle()
+
+        assertFalse(controller.uiState.value.isGenerating)
+        assertNull(controller.uiState.value.pendingApprovalCallId)
+        assertEquals("val count = 2\n", fs.readText("App.kt"))
+        assertEquals(1, fs.writeCount)
+        val turn1 = controller.uiState.value.messages.last()
+        assertEquals("Updated count to 2.", turn1.text)
+        assertEquals("Reading App.kt", turn1.thinkingText)
+        assertEquals(2, turn1.toolCalls.size)
+        assertEquals(ToolApprovalState.AUTO_APPROVED, turn1.toolCalls[0].approvalState)
+        assertEquals(ToolApprovalState.APPROVED, turn1.toolCalls[1].approvalState)
+        assertEquals(ToolCallStatus.SUCCEEDED, turn1.toolCalls[1].status)
+
+        // Turn 2: apply_patch pauses for approval -> Reject leaves disk untouched
+        controller.sendMessage("Change count to 99")
+        advanceUntilIdle()
+
+        val rejectCallId = assertNotNull(controller.uiState.value.pendingApprovalCallId)
+        controller.rejectToolCall(rejectCallId)
+        advanceUntilIdle()
+
+        assertFalse(controller.uiState.value.isGenerating)
+        assertNull(controller.uiState.value.pendingApprovalCallId)
+        assertEquals("val count = 2\n", fs.readText("App.kt"))
+        assertEquals(1, fs.writeCount)
+        val turn2 = controller.uiState.value.messages.last()
+        assertEquals("Left count at 2 after rejection.", turn2.text)
+        assertEquals(ToolApprovalState.REJECTED, turn2.toolCalls.single().approvalState)
+        assertEquals(ToolCallStatus.REJECTED, turn2.toolCalls.single().status)
+        assertEquals("USER_REJECTED", turn2.toolCalls.single().errorCode)
+    }
+
+    @Test
+    fun stopGenerationMidHitlWaitCancelsPendingApprovalCleanly() = runTest {
+        val fs = InMemoryChatWorkspaceFs(mapOf("App.kt" to "val x = 1\n"))
+        val registry = CoreCodingTools.createRegistry(
+            fileSystem = fs,
+            commandExecutor = NoOpChatCommandExecutor()
+        )
+        val engine = FakeInferenceEngine(
+            FakeInferenceConfig(
+                chunkMatcher = {
+                    listOf(
+                        FakeStreamChunk.Thinking("Preparing patch"),
+                        FakeStreamChunk.ToolCall(
+                            toolName = "apply_patch",
+                            arguments = buildJsonObject {
+                                put("path", "App.kt")
+                                put("patch", "@@ -1 +1 @@\n-val x = 1\n+val x = 2\n")
+                            }
+                        )
+                    )
+                },
+                ttftMs = 10L,
+                perTokenDelayMs = 5L
+            )
+        )
+        val controller = ChatSessionController(
+            engine = engine,
+            scope = this,
+            clockMs = { 5000L },
+            tokenBatchIntervalMs = 0L,
+            toolRegistryProvider = { registry }
+        )
+        assertTrue(controller.loadModel(loadRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
+        controller.setAgentMode(true)
+
+        controller.sendMessage("Patch App.kt")
+        advanceUntilIdle()
+
+        assertNotNull(controller.uiState.value.pendingApprovalCallId)
+        assertTrue(controller.uiState.value.isGenerating)
+
+        controller.stopGeneration()
+
+        val immediate = controller.uiState.value
+        assertFalse(immediate.isGenerating)
+        assertNull(immediate.pendingApprovalCallId)
+        val stoppedTurn = immediate.messages.last()
+        assertFalse(stoppedTurn.isStreaming)
+        assertFalse(stoppedTurn.isThinking)
+        assertTrue(stoppedTurn.wasCancelled)
+        assertEquals(ToolApprovalState.CANCELLED, stoppedTurn.toolCalls.single().approvalState)
+        assertEquals(ToolCallStatus.CANCELLED, stoppedTurn.toolCalls.single().status)
+
+        advanceUntilIdle()
+        val settled = controller.uiState.value
+        assertFalse(settled.isGenerating)
+        assertNull(settled.pendingApprovalCallId)
+        assertEquals(0, fs.writeCount)
+        assertEquals("val x = 1\n", fs.readText("App.kt"))
     }
 }

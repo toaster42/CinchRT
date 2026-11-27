@@ -1,0 +1,56 @@
+{
+  "runId": "RUN-20261127-001",
+  "specPath": "factory/specs/SPEC-004-phase3a-agentic-chat-hitl-traces-web.md",
+  "verifiedAtUtc": "2026-11-27T23:19:10Z",
+  "commands": [
+    {
+      "name": "dependency_diff",
+      "command": "git diff -- gradle/libs.versions.toml build.gradle.kts shared/build.gradle.kts androidApp/build.gradle.kts",
+      "exitCode": 0
+    },
+    {
+      "name": "test_lint_build",
+      "command": "& $gradleBat :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun :androidApp:lintDebug :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0,
+      "passed": 277,
+      "failed": 0,
+      "skipped": 0,
+      "sharedJvmTests": 131,
+      "androidDebugUnitTests": 146
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "Empty git diff on gradle/libs.versions.toml and all *.gradle.kts files (zero new Maven dependencies); all com.google.ai.edge.litertlm.* classes strictly isolated inside SdkLiteRtLmClient (LiteRtLmClient.kt) with ThinkingConfig + automaticToolCalling=false; SdkLiteRtLmSessionAdapterTest (5/5) and LiteRtLmInferenceEngineTest (11/11) passed; full offline suite :shared:jvmTest (131/131), :androidApp:testDebugUnitTest (146/146), :androidApp:lintDebug, and :androidApp:assembleDebug exited 0."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "AgentLoopControllerTest (5/5), AgentPromptBuilderTest (3/3), ToolCallExtractorTest (5/5), ChatSessionControllerTest (12/12), and FakeInferenceEngineTest (6/6) passed, verifying max 6 tool steps, stop-anytime cancellation with NonCancellable cleanup + ensureActive(), 4,000-char tool output truncation, 12,000-char sliding history trimming, and dual-mode native ToolCall + strict JSON fallback."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "HitlPolicyTest (4/4), AgentLoopControllerTest (5/5), and AgenticChatFlowUiTest (5/5) passed, verifying STRICT_ASK_ALL, AUTO_READ_GATE_MUTATING (default), opt-in SESSION_TRUST banner + 1-tap revoke, forced dryRun=true InlineDiffPreview before apply_patch approval, atomic dryRun=false apply on approve, and untouched disk + USER_REJECTED observation on reject."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "ThinkingStreamSplitterTest (5/5), AgentTraceCardsTest (7/7), and AgenticChatFlowUiTest (5/5) passed, verifying channels[\"thought\"] + <think>/<|thought|> split streaming, live collapsible ThinkingTraceCard (auto-expand while thinking, auto-collapse on answer start), ordered ToolCallTimelineCard, InlineDiffCard, and per-message Copy copying strictly turn.text."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "AndroidConnectivityProviderTest (6/6), UrlSafetyValidatorTest (7/7), HtmlTextExtractorTest (5/5), WebToolsTest (4/4), OkHttpWebSearchProviderTest (5/5), OkHttpWebPageFetcherTest (6/6), and KeystoreWebSearchTokenStoreTest (4/4) passed, verifying NET_CAPABILITY_INTERNET + NET_CAPABILITY_VALIDATED gating, keyless DuckDuckGo Lite + optional Keystore Brave API key search, HTTPS-only SSRF-protected fetch_url (lexical + DNS + per-hop redirect validation, 512 KB cap, O(n) HTML text extraction), and non-echoing secret redaction."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "AgenticChatFlowUiTest (5/5) and AgentTraceCardsTest (7/7) passed under Robolectric @Config(sdk=[34]), verifying compact (w412dp-h915dp) bounded scrollable config panel, expanded (w840dp-h900dp) split layout, Agent/HITL/Thinking/Connectivity/Brave Key controls, inline diff approval/rejection, and answer-only clipboard copy."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}

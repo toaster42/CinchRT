@@ -1,0 +1,23 @@
+{
+    "id":  "L-20261127-39dde4",
+    "agent_role":  "factory_builder",
+    "scope":  "project",
+    "category":  "testing",
+    "severity":  "high",
+    "outcome":  "verified_fix",
+    "symptom":  "Robolectric Compose UI test hit OutOfMemoryError inside ShadowTrace.endSection/TextLayout after opening AlertDialog under compact w412dp-h915dp qualifiers",
+    "root_cause":  "Opening a Compose Material 3 AlertDialog on compact w412dp qualifiers under Robolectric 4.16 and Compose BOM 2026.02.00 triggers an unbounded remeasure loop inside Looper.idle(), whereas opening the same AlertDialog on w840dp-h900dp settles immediately",
+    "recommendation":  "Split compact-phone layout and scroll assertions (w412dp-h915dp) from AlertDialog interaction and validation tests (w840dp-h900dp) so full coverage runs without triggering Robolectric compact-dialog remeasure loops",
+    "tags":  [
+                 "robolectric",
+                 "compose",
+                 "alertdialog",
+                 "oom",
+                 "testing"
+             ],
+    "created_at":  "2026-11-27T23:14:50Z",
+    "verified_pattern":  "Keep compact layout assertions under w412dp-h915dp and test AlertDialog open/input/save/clear under default w840dp-h900dp",
+    "evidence_ref":  "Full offline Gradle suite passed 277/277 tests (131 shared + 146 androidApp)",
+    "project":  ".",
+    "run_id":  "RUN-20261127-001"
+}

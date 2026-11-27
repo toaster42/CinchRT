@@ -1,0 +1,6 @@
+{"timestampUtc":"2026-11-27T19:09:38Z","conversationId":"2d00e16b-0aa1-4af7-a78b-72f14325ca6b","stepIdx":45,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T19:18:27Z","conversationId":"788b25ff-0b2e-43e3-8e8e-27454c01bf67","stepIdx":444,"tool":"run_workflow","error":"workflow execution failed (line 757): WorkflowError: failed to run agent \"ee8b48ec-fed0-4e7a-9453-c63db3df9e34\": generating and executing: transport error (ResourceExhausted, HTTP 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h19m27s.: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your li"}
+{"timestampUtc":"2026-11-27T23:03:42Z","conversationId":"788b25ff-0b2e-43e3-8e8e-27454c01bf67","stepIdx":560,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T23:13:36Z","conversationId":"fdc6d7df-1204-48c0-9fac-45df1834f2e0","stepIdx":48,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T23:15:47Z","conversationId":"fdc6d7df-1204-48c0-9fac-45df1834f2e0","stepIdx":93,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T23:21:26Z","conversationId":"e2700ff9-1f92-476f-a3df-d886900d733c","stepIdx":73,"tool":"read_file","error":"file does not exist"}

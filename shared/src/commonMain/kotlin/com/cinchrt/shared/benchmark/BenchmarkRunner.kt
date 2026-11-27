@@ -34,7 +34,9 @@ class BenchmarkRunner(
     private val generationConfig: GenerationConfig = GenerationConfig(
         maxOutputTokens = 256,
         temperature = 0.0f,
-        topK = 1
+        topK = 1,
+        enableThinking = false,
+        thinkingTokenBudget = 0
     ),
     private val timestampUtcProvider: () -> String = { Clock.System.now().toString() },
     private val runIdProvider: () -> String = { defaultRunId() }
@@ -184,6 +186,8 @@ class BenchmarkRunner(
         try {
             engine.generateStream(promptSpec.prompt, generationConfig).collect { event ->
                 when (event) {
+                    is TokenStreamEvent.ThinkingToken,
+                    is TokenStreamEvent.ToolCallEvent -> Unit
                     is TokenStreamEvent.Token -> outputBuilder.append(event.text)
                     is TokenStreamEvent.Completed -> completed = event
                     is TokenStreamEvent.Failed -> failed = event
@@ -279,6 +283,8 @@ class BenchmarkRunner(
         try {
             engine.generateStream(probeCase.prompt, generationConfig).collect { event ->
                 when (event) {
+                    is TokenStreamEvent.ThinkingToken,
+                    is TokenStreamEvent.ToolCallEvent -> Unit
                     is TokenStreamEvent.Token -> outputBuilder.append(event.text)
                     is TokenStreamEvent.Completed -> completedText = event.fullText
                     is TokenStreamEvent.Failed -> failed = event

@@ -153,23 +153,48 @@ internal class LiteRtLmLoadedBackendEngine(
             val output = StringBuilder()
 
             try {
-                session.streamResponse(prompt, config)
+                session.streamChunks(prompt, config)
                     .collect { chunk ->
                         currentCoroutineContext().ensureActive()
-                        if (chunk.isNotEmpty()) {
-                            val nowMs = clockMs()
-                            if (firstTokenMs == null) {
-                                firstTokenMs = nowMs
+                        when (chunk) {
+                            is LiteRtLmStreamChunk.Thought -> {
+                                if (chunk.text.isNotEmpty()) {
+                                    val nowMs = clockMs()
+                                    peakMemoryMb = maxOf(peakMemoryMb, memoryMonitor.currentProcessMemoryMb())
+                                    emit(
+                                        TokenStreamEvent.ThinkingToken(
+                                            text = chunk.text,
+                                            elapsedMs = (nowMs - startMs).coerceAtLeast(0L)
+                                        )
+                                    )
+                                }
                             }
-                            chunkCount += 1
-                            output.append(chunk)
-                            peakMemoryMb = maxOf(peakMemoryMb, memoryMonitor.currentProcessMemoryMb())
-                            emit(
-                                TokenStreamEvent.Token(
-                                    text = chunk,
-                                    elapsedMs = (nowMs - startMs).coerceAtLeast(0L)
+                            is LiteRtLmStreamChunk.Text -> {
+                                if (chunk.text.isNotEmpty()) {
+                                    val nowMs = clockMs()
+                                    if (firstTokenMs == null) {
+                                        firstTokenMs = nowMs
+                                    }
+                                    chunkCount += 1
+                                    output.append(chunk.text)
+                                    peakMemoryMb = maxOf(peakMemoryMb, memoryMonitor.currentProcessMemoryMb())
+                                    emit(
+                                        TokenStreamEvent.Token(
+                                            text = chunk.text,
+                                            elapsedMs = (nowMs - startMs).coerceAtLeast(0L)
+                                        )
+                                    )
+                                }
+                            }
+                            is LiteRtLmStreamChunk.ToolCall -> {
+                                peakMemoryMb = maxOf(peakMemoryMb, memoryMonitor.currentProcessMemoryMb())
+                                emit(
+                                    TokenStreamEvent.ToolCallEvent(
+                                        toolName = chunk.call.name,
+                                        arguments = chunk.call.arguments
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
 
@@ -186,8 +211,9 @@ internal class LiteRtLmLoadedBackendEngine(
 
                 val prefillTokensPerSec = sdkSnapshot?.prefillTokensPerSec
                     ?: computeTokensPerSec(prefillTokens, ttftMs.coerceAtLeast(1L))
-                val decodeWindowMs = if (firstTokenMs != null) {
-                    (endMs - firstTokenMs!!).coerceAtLeast(1L)
+                val firstTokenTimestamp = firstTokenMs
+                val decodeWindowMs = if (firstTokenTimestamp != null) {
+                    (endMs - firstTokenTimestamp).coerceAtLeast(1L)
                 } else {
                     totalLatencyMs
                 }

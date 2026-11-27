@@ -1,0 +1,18 @@
+{
+    "id":  "L-20261127-244eb7",
+    "agent_role":  "factory_builder",
+    "scope":  "project",
+    "category":  "testing",
+    "severity":  "medium",
+    "outcome":  "verified_fix",
+    "symptom":  "OkHttpWebPageFetcherTest failed 4/6 tests with IllegalArgumentException from UrlSafetyValidator on Windows",
+    "root_cause":  "OkHttp MockWebServer.url() resolves to 127.0.0.1:\u003cport\u003e on Windows while OkHttpWebPageFetcher test loopback allowlist only permits hostname localhost on testPort",
+    "recommendation":  "In OkHttp/MockWebServer tests targeting SSRF-protected fetchers with a localhost testPort allowlist, construct https://localhost:\u003cpath\u003e explicitly instead of calling server.url(path)",
+    "tags":  [
+                 "6/6"
+             ],
+    "created_at":  "2026-11-27T23:05:25Z",
+    "verified_pattern":  "private fun localhostUrl(path: String) = \" https://localhost:\\ -EvidenceRef OkHttpWebPageFetcherTest",
+    "evidence_ref":  "passed -Tags windows,okhttp,mockwebserver,ssrf -RunId RUN-20261127-001",
+    "project":  "."
+}

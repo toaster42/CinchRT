@@ -14,11 +14,20 @@ import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlin.concurrent.Volatile
 
 /**
@@ -61,6 +70,23 @@ data class LiteRtLmBenchmarkSnapshot(
 )
 
 /**
+ * Pure-Kotlin DTO representing a native LiteRT-LM tool call request.
+ */
+data class LiteRtLmToolCallDto(
+    val name: String,
+    val arguments: JsonObject
+)
+
+/**
+ * Pure-Kotlin stream chunk emitted by [LiteRtLmSessionAdapter.streamChunks].
+ */
+sealed interface LiteRtLmStreamChunk {
+    data class Text(val text: String) : LiteRtLmStreamChunk
+    data class Thought(val text: String) : LiteRtLmStreamChunk
+    data class ToolCall(val call: LiteRtLmToolCallDto) : LiteRtLmStreamChunk
+}
+
+/**
  * Testable adapter around an initialized LiteRT-LM [Engine] and per-turn [Conversation] calls.
  */
 interface LiteRtLmSessionAdapter : AutoCloseable {
@@ -71,6 +97,13 @@ interface LiteRtLmSessionAdapter : AutoCloseable {
      * native conversation state on completion, error, or cancellation.
      */
     fun streamResponse(prompt: String, config: GenerationConfig): Flow<String>
+
+    /**
+     * Streams typed chunks (text, thought channel, and native tool calls) for [prompt] using
+     * [config].
+     */
+    fun streamChunks(prompt: String, config: GenerationConfig): Flow<LiteRtLmStreamChunk> =
+        streamResponse(prompt, config).map { LiteRtLmStreamChunk.Text(it) }
 
     /**
      * Returns optional SDK-reported timing/token metrics from the most recent completed turn.
@@ -90,7 +123,13 @@ interface LiteRtLmClient {
 }
 
 internal interface LiteRtLmConversationHandle : AutoCloseable {
-    fun sendMessageStream(prompt: String): Flow<String>
+    fun sendMessageStream(prompt: String): Flow<String> =
+        sendMessageChunks(prompt)
+            .filterIsInstance<LiteRtLmStreamChunk.Text>()
+            .map { it.text }
+
+    fun sendMessageChunks(prompt: String): Flow<LiteRtLmStreamChunk>
+
     fun readBenchmarkSnapshot(): LiteRtLmBenchmarkSnapshot?
     fun cancelProcess()
     override fun close()
@@ -152,7 +191,12 @@ internal class SdkLiteRtLmSessionAdapter(
     @Volatile
     private var latestBenchmark: LiteRtLmBenchmarkSnapshot? = null
 
-    override fun streamResponse(prompt: String, config: GenerationConfig): Flow<String> = flow {
+    override fun streamResponse(prompt: String, config: GenerationConfig): Flow<String> =
+        streamChunks(prompt, config)
+            .filterIsInstance<LiteRtLmStreamChunk.Text>()
+            .map { it.text }
+
+    override fun streamChunks(prompt: String, config: GenerationConfig): Flow<LiteRtLmStreamChunk> = flow {
         latestBenchmark = null
 
         val turn = synchronized(closeLock) {
@@ -174,9 +218,11 @@ internal class SdkLiteRtLmSessionAdapter(
         }
 
         try {
-            turn.sendMessageStream(prompt).collect { text ->
-                if (text.isNotEmpty()) {
-                    emit(text)
+            turn.sendMessageChunks(prompt).collect { chunk ->
+                when (chunk) {
+                    is LiteRtLmStreamChunk.Text -> if (chunk.text.isNotEmpty()) emit(chunk)
+                    is LiteRtLmStreamChunk.Thought -> if (chunk.text.isNotEmpty()) emit(chunk)
+                    is LiteRtLmStreamChunk.ToolCall -> emit(chunk)
                 }
             }
             latestBenchmark = runCatching {
@@ -216,7 +262,8 @@ internal class SdkLiteRtLmSessionAdapter(
         private val lock = Any()
         private var conversationClosed: Boolean = false
 
-        fun sendMessageStream(prompt: String): Flow<String> = handle.sendMessageStream(prompt)
+        fun sendMessageChunks(prompt: String): Flow<LiteRtLmStreamChunk> =
+            handle.sendMessageChunks(prompt)
 
         fun readBenchmarkSnapshot(): LiteRtLmBenchmarkSnapshot? =
             synchronized(lock) {
@@ -254,7 +301,12 @@ private class SdkLiteRtLmEngineHandle(
         )
         val conversationConfig = ConversationConfig(
             samplerConfig = samplerConfig,
-            maxOutputToken = config.maxOutputTokens.takeIf { it > 0 }
+            automaticToolCalling = false,
+            maxOutputToken = config.maxOutputTokens.takeIf { it > 0 },
+            thinkingConfig = ThinkingConfig(
+                enableThinking = config.enableThinking,
+                thinkingTokenBudget = if (config.enableThinking) config.thinkingTokenBudget.coerceAtLeast(0) else 0
+            )
         )
         val conversation = try {
             engine.createConversation(conversationConfig)
@@ -280,12 +332,28 @@ private class SdkLiteRtLmConversationHandle(
     private val conversation: Conversation
 ) : LiteRtLmConversationHandle {
 
-    override fun sendMessageStream(prompt: String): Flow<String> = flow {
+    override fun sendMessageChunks(prompt: String): Flow<LiteRtLmStreamChunk> = flow {
         try {
             conversation.sendMessageAsync(Message.of(prompt)).collect { message ->
+                val thought = message.channels[THOUGHT_CHANNEL]
+                if (!thought.isNullOrEmpty()) {
+                    emit(LiteRtLmStreamChunk.Thought(thought))
+                }
+
                 val text = extractMessageText(message)
                 if (text.isNotEmpty()) {
-                    emit(text)
+                    emit(LiteRtLmStreamChunk.Text(text))
+                }
+
+                for (toolCall in message.toolCalls) {
+                    emit(
+                        LiteRtLmStreamChunk.ToolCall(
+                            LiteRtLmToolCallDto(
+                                name = toolCall.name,
+                                arguments = toolCall.arguments.toJsonObject()
+                            )
+                        )
+                    )
                 }
             }
         } catch (jniError: LiteRtLmJniException) {
@@ -307,6 +375,10 @@ private class SdkLiteRtLmConversationHandle(
     override fun close() {
         conversation.close()
     }
+
+    private companion object {
+        const val THOUGHT_CHANNEL = "thought"
+    }
 }
 
 private fun LiteRtLmEngineSpec.toSdkEngineConfig(): EngineConfig {
@@ -323,11 +395,44 @@ private fun LiteRtLmEngineSpec.toSdkEngineConfig(): EngineConfig {
     )
 }
 
-internal fun extractMessageText(message: Message): String {
-    val textParts = message.contents.contents
+private fun extractMessageText(message: Message): String =
+    message.contents.contents
         .filterIsInstance<Content.Text>()
         .joinToString(separator = "") { it.text }
-    return textParts.ifEmpty { message.toString() }
+
+private fun Map<*, *>.toJsonObject(): JsonObject = buildJsonObject {
+    for ((key, value) in this@toJsonObject) {
+        if (key != null) {
+            put(key.toString(), value.toJsonElement())
+        }
+    }
+}
+
+private fun Any?.toJsonElement(): JsonElement = when (this) {
+    null -> JsonNull
+    is JsonElement -> this
+    is Boolean -> JsonPrimitive(this)
+    is Number -> {
+        if ((this is Double && !isFinite()) || (this is Float && !isFinite())) {
+            JsonPrimitive(toString())
+        } else {
+            JsonPrimitive(this)
+        }
+    }
+    is String -> JsonPrimitive(this)
+    is Char -> JsonPrimitive(toString())
+    is Map<*, *> -> toJsonObject()
+    is Iterable<*> -> JsonArray(map { it.toJsonElement() })
+    is Array<*> -> JsonArray(map { it.toJsonElement() })
+    is IntArray -> JsonArray(map { JsonPrimitive(it) })
+    is LongArray -> JsonArray(map { JsonPrimitive(it) })
+    is FloatArray -> JsonArray(map { if (it.isFinite()) JsonPrimitive(it) else JsonPrimitive(it.toString()) })
+    is DoubleArray -> JsonArray(map { if (it.isFinite()) JsonPrimitive(it) else JsonPrimitive(it.toString()) })
+    is BooleanArray -> JsonArray(map { JsonPrimitive(it) })
+    is ShortArray -> JsonArray(map { JsonPrimitive(it) })
+    is ByteArray -> JsonArray(map { JsonPrimitive(it) })
+    is CharArray -> JsonArray(map { JsonPrimitive(it.toString()) })
+    else -> JsonPrimitive(toString())
 }
 
 private fun BenchmarkInfo.toSnapshot(): LiteRtLmBenchmarkSnapshot {

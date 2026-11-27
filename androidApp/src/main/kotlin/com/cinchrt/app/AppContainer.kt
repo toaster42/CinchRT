@@ -24,6 +24,11 @@ import com.cinchrt.app.ui.benchmark.BenchmarkViewModel
 import com.cinchrt.app.ui.chat.ChatViewModel
 import com.cinchrt.app.ui.models.ModelsViewModel
 import com.cinchrt.app.ui.workspace.WorkspaceViewModel
+import com.cinchrt.app.web.AndroidConnectivityProvider
+import com.cinchrt.app.web.KeystoreWebSearchTokenStore
+import com.cinchrt.app.web.OkHttpWebPageFetcher
+import com.cinchrt.app.web.OkHttpWebSearchProvider
+import com.cinchrt.app.web.WebSearchTokenStore
 import com.cinchrt.app.workspace.AndroidSafTreeRootProvider
 import com.cinchrt.app.workspace.CommandHistoryStore
 import com.cinchrt.app.workspace.GitTokenStore
@@ -42,6 +47,10 @@ import com.cinchrt.shared.model.ModelCatalogEntry
 import com.cinchrt.shared.model.RamCompatibilityClassifier
 import com.cinchrt.shared.tools.CoreCodingTools
 import com.cinchrt.shared.tools.ToolRegistry
+import com.cinchrt.shared.web.NetworkConnectivityProvider
+import com.cinchrt.shared.web.WebPageFetcher
+import com.cinchrt.shared.web.WebSearchProvider
+import com.cinchrt.shared.web.WebTools
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +86,10 @@ class AppContainer internal constructor(
     val safTreeRootProvider: SafTreeRootProvider,
     val workspaceFileSystemResolver: WorkspaceFileSystemResolver,
     val gitWorkflowService: GitWorkflowService,
+    val connectivityProvider: NetworkConnectivityProvider,
+    val webSearchTokenStore: WebSearchTokenStore,
+    val webSearchProvider: WebSearchProvider,
+    val webPageFetcher: WebPageFetcher,
     val toolRegistry: ToolRegistry,
     val deviceModelName: String,
     val appScope: CoroutineScope,
@@ -115,17 +128,17 @@ class AppContainer internal constructor(
                 ioDispatcher = Dispatchers.IO,
             )
             val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            val chatSessionController = ChatSessionController(
-                engine = inferenceEngine,
-                scope = appScope,
-            )
             val benchmarkRunner = BenchmarkRunner(engine = inferenceEngine)
             val commandExecutor = TermuxCommandBridge(appContext)
             val workspacesRepository = WorkspacesRepository(filesDir)
             val gitTokenStore = KeystoreGitTokenStore(appContext)
+            val webSearchTokenStore = KeystoreWebSearchTokenStore(appContext)
+            val combinedRedactor: (String) -> String = { text ->
+                webSearchTokenStore.redactSecrets(gitTokenStore.redactSecrets(text))
+            }
             val commandHistoryStore = CommandHistoryStore(
                 filesDir = filesDir,
-                secretRedactor = gitTokenStore::redactSecrets,
+                secretRedactor = combinedRedactor,
             )
             val safTreeRootProvider = AndroidSafTreeRootProvider(appContext)
             val workspaceFileSystemResolver = WorkspaceFileSystemResolver(
@@ -135,20 +148,27 @@ class AppContainer internal constructor(
             )
             val gitWorkflowService = GitWorkflowService(
                 executor = commandExecutor,
-                secretRedactor = gitTokenStore::redactSecrets,
+                secretRedactor = combinedRedactor,
             )
-            val toolRegistry = CoreCodingTools.createRegistry(
-                fileSystemProvider = {
-                    workspacesRepository.activeWorkspace.value?.let { workspace ->
-                        workspaceFileSystemResolver.resolve(workspace).getOrNull()
-                    }
-                },
+            val connectivityProvider = AndroidConnectivityProvider(appContext)
+            val webSearchProvider = OkHttpWebSearchProvider(webSearchTokenStore)
+            val webPageFetcher = OkHttpWebPageFetcher()
+            val toolRegistry = createCombinedToolRegistry(
+                workspacesRepository = workspacesRepository,
+                workspaceFileSystemResolver = workspaceFileSystemResolver,
                 commandExecutor = commandExecutor,
                 gitWorkflowService = gitWorkflowService,
-                termuxDirProvider = {
-                    workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
-                },
-                secretRedactor = gitTokenStore::redactSecrets,
+                secretRedactor = combinedRedactor,
+                connectivityProvider = connectivityProvider,
+                webSearchProvider = webSearchProvider,
+                webPageFetcher = webPageFetcher,
+            )
+            val chatSessionController = createChatSessionController(
+                engine = inferenceEngine,
+                scope = appScope,
+                toolRegistry = toolRegistry,
+                connectivityProvider = connectivityProvider,
+                workspacesRepository = workspacesRepository,
             )
 
             return AppContainer(
@@ -176,6 +196,10 @@ class AppContainer internal constructor(
                 safTreeRootProvider = safTreeRootProvider,
                 workspaceFileSystemResolver = workspaceFileSystemResolver,
                 gitWorkflowService = gitWorkflowService,
+                connectivityProvider = connectivityProvider,
+                webSearchTokenStore = webSearchTokenStore,
+                webSearchProvider = webSearchProvider,
+                webPageFetcher = webPageFetcher,
                 toolRegistry = toolRegistry,
                 deviceModelName = resolveDeviceModelName(),
                 appScope = appScope,
@@ -199,6 +223,10 @@ class AppContainer internal constructor(
             commandExecutor: CommandExecutor = TermuxCommandBridge(context),
             gitTokenStore: GitTokenStore = KeystoreGitTokenStore(context),
             safTreeRootProvider: SafTreeRootProvider = AndroidSafTreeRootProvider(context),
+            connectivityProvider: NetworkConnectivityProvider = AndroidConnectivityProvider(context),
+            webSearchTokenStore: WebSearchTokenStore = KeystoreWebSearchTokenStore(context),
+            webSearchProvider: WebSearchProvider = OkHttpWebSearchProvider(webSearchTokenStore),
+            webPageFetcher: WebPageFetcher = OkHttpWebPageFetcher(),
         ): AppContainer {
             val appContext = context.applicationContext ?: context
             filesDir.mkdirs()
@@ -220,14 +248,13 @@ class AppContainer internal constructor(
                 installedModelsRepository = installedModelsRepository,
             )
             val appScope = CoroutineScope(SupervisorJob() + mainDispatcher)
-            val chatSessionController = ChatSessionController(
-                engine = inferenceEngine,
-                scope = appScope,
-            )
             val workspacesRepository = WorkspacesRepository(filesDir)
+            val combinedRedactor: (String) -> String = { text ->
+                webSearchTokenStore.redactSecrets(gitTokenStore.redactSecrets(text))
+            }
             val commandHistoryStore = CommandHistoryStore(
                 filesDir = filesDir,
-                secretRedactor = gitTokenStore::redactSecrets,
+                secretRedactor = combinedRedactor,
             )
             val workspaceFileSystemResolver = WorkspaceFileSystemResolver(
                 safRootProvider = safTreeRootProvider,
@@ -236,20 +263,24 @@ class AppContainer internal constructor(
             )
             val gitWorkflowService = GitWorkflowService(
                 executor = commandExecutor,
-                secretRedactor = gitTokenStore::redactSecrets,
+                secretRedactor = combinedRedactor,
             )
-            val toolRegistry = CoreCodingTools.createRegistry(
-                fileSystemProvider = {
-                    workspacesRepository.activeWorkspace.value?.let { workspace ->
-                        workspaceFileSystemResolver.resolve(workspace).getOrNull()
-                    }
-                },
+            val toolRegistry = createCombinedToolRegistry(
+                workspacesRepository = workspacesRepository,
+                workspaceFileSystemResolver = workspaceFileSystemResolver,
                 commandExecutor = commandExecutor,
                 gitWorkflowService = gitWorkflowService,
-                termuxDirProvider = {
-                    workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
-                },
-                secretRedactor = gitTokenStore::redactSecrets,
+                secretRedactor = combinedRedactor,
+                connectivityProvider = connectivityProvider,
+                webSearchProvider = webSearchProvider,
+                webPageFetcher = webPageFetcher,
+            )
+            val chatSessionController = createChatSessionController(
+                engine = inferenceEngine,
+                scope = appScope,
+                toolRegistry = toolRegistry,
+                connectivityProvider = connectivityProvider,
+                workspacesRepository = workspacesRepository,
             )
 
             return AppContainer(
@@ -277,11 +308,63 @@ class AppContainer internal constructor(
                 safTreeRootProvider = safTreeRootProvider,
                 workspaceFileSystemResolver = workspaceFileSystemResolver,
                 gitWorkflowService = gitWorkflowService,
+                connectivityProvider = connectivityProvider,
+                webSearchTokenStore = webSearchTokenStore,
+                webSearchProvider = webSearchProvider,
+                webPageFetcher = webPageFetcher,
                 toolRegistry = toolRegistry,
                 deviceModelName = deviceModelName,
                 appScope = appScope,
             )
         }
+
+        private fun createCombinedToolRegistry(
+            workspacesRepository: WorkspacesRepository,
+            workspaceFileSystemResolver: WorkspaceFileSystemResolver,
+            commandExecutor: CommandExecutor,
+            gitWorkflowService: GitWorkflowService,
+            secretRedactor: (String) -> String,
+            connectivityProvider: NetworkConnectivityProvider,
+            webSearchProvider: WebSearchProvider,
+            webPageFetcher: WebPageFetcher,
+        ): ToolRegistry {
+            val coreRegistry = CoreCodingTools.createRegistry(
+                fileSystemProvider = {
+                    workspacesRepository.activeWorkspace.value?.let { workspace ->
+                        workspaceFileSystemResolver.resolve(workspace).getOrNull()
+                    }
+                },
+                commandExecutor = commandExecutor,
+                gitWorkflowService = gitWorkflowService,
+                termuxDirProvider = {
+                    workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
+                },
+                secretRedactor = secretRedactor,
+            )
+            val coreTools = coreRegistry.listToolNames().mapNotNull { coreRegistry.getTool(it) }
+            val webTools = WebTools.createTools(
+                connectivityProvider = connectivityProvider,
+                searchProvider = webSearchProvider,
+                pageFetcher = webPageFetcher,
+            )
+            return ToolRegistry(coreTools + webTools)
+        }
+
+        private fun createChatSessionController(
+            engine: InferenceEngine,
+            scope: CoroutineScope,
+            toolRegistry: ToolRegistry,
+            connectivityProvider: NetworkConnectivityProvider,
+            workspacesRepository: WorkspacesRepository,
+        ): ChatSessionController = ChatSessionController(
+            engine = engine,
+            scope = scope,
+            toolRegistryProvider = { toolRegistry },
+            connectivityProvider = connectivityProvider,
+            workspaceContextProvider = {
+                workspacesRepository.activeWorkspace.value?.let { "${it.displayName} (${it.backing.name})" }
+            },
+        )
 
         private fun resolveDeviceModelName(): String {
             val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
@@ -366,6 +449,9 @@ internal class CinchRtViewModelFactory(
             memoryMonitor = container.memoryMonitor,
             ramClassifier = container.ramCompatibilityClassifier,
             cacheDir = container.cacheDir,
+            webSearchTokenStore = container.webSearchTokenStore,
+            connectivityProvider = container.connectivityProvider,
+            workspacesRepository = container.workspacesRepository,
         ) as T
 
         modelClass.isAssignableFrom(BenchmarkViewModel::class.java) -> BenchmarkViewModel(

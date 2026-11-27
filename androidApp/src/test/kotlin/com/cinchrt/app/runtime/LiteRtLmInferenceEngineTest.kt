@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -51,6 +53,7 @@ class LiteRtLmInferenceEngineTest {
     private class SpyLiteRtLmSession(
         val config: LiteRtLmEngineSpec,
         private val chunks: List<String> = listOf("fun", " main", "() {}"),
+        private val structuredChunks: List<LiteRtLmStreamChunk>? = null,
         private val delayPerChunkMs: Long = 0L,
         private val suspendForever: Boolean = false,
         private val onStreamStarted: CompletableDeferred<Unit>? = null,
@@ -59,6 +62,8 @@ class LiteRtLmInferenceEngineTest {
         private val onEachChunk: (() -> Unit)? = null,
         private val onClose: () -> Unit = {}
     ) : LiteRtLmSessionAdapter {
+
+        val capturedGenerationConfigs = CopyOnWriteArrayList<GenerationConfig>()
 
         @Volatile
         var closed: Boolean = false
@@ -81,6 +86,7 @@ class LiteRtLmInferenceEngineTest {
             private set
 
         override fun streamResponse(prompt: String, config: GenerationConfig): Flow<String> = flow {
+            capturedGenerationConfigs += config
             streamThreadName = Thread.currentThread().name
             try {
                 if (suspendForever) {
@@ -99,6 +105,27 @@ class LiteRtLmInferenceEngineTest {
             } catch (e: CancellationException) {
                 streamCancelled = true
                 throw e
+            }
+        }
+
+        override fun streamChunks(prompt: String, config: GenerationConfig): Flow<LiteRtLmStreamChunk> {
+            val overrideChunks = structuredChunks ?: return super.streamChunks(prompt, config)
+            return flow {
+                capturedGenerationConfigs += config
+                streamThreadName = Thread.currentThread().name
+                try {
+                    for (chunk in overrideChunks) {
+                        if (delayPerChunkMs > 0L) {
+                            delay(delayPerChunkMs)
+                        }
+                        onEachChunk?.invoke()
+                        emit(chunk)
+                    }
+                    streamError?.let { throw it }
+                } catch (e: CancellationException) {
+                    streamCancelled = true
+                    throw e
+                }
             }
         }
 
@@ -525,5 +552,66 @@ class LiteRtLmInferenceEngineTest {
         } finally {
             ioDispatcher.close()
         }
+    }
+
+    @Test
+    fun streamsThinkingTokensToolCallEventsAndExcludesThoughtTextFromCompletedOutput() = runTest {
+        val fakeClock = AtomicLong(2_000L)
+        val toolArgs = buildJsonObject {
+            put("path", JsonPrimitive("app/build.gradle.kts"))
+            put("maxLines", JsonPrimitive(50))
+        }
+        val client = SpyLiteRtLmClient(
+            sessionFactory = { config ->
+                SpyLiteRtLmSession(
+                    config = config,
+                    structuredChunks = listOf(
+                        LiteRtLmStreamChunk.Thought(""),
+                        LiteRtLmStreamChunk.Thought("Analyzing request..."),
+                        LiteRtLmStreamChunk.ToolCall(LiteRtLmToolCallDto(name = "read_file", arguments = toolArgs)),
+                        LiteRtLmStreamChunk.Text("Found "),
+                        LiteRtLmStreamChunk.Text("dependency.")
+                    ),
+                    onEachChunk = { fakeClock.addAndGet(25L) }
+                )
+            }
+        )
+        val engine = LiteRtLmInferenceEngine(
+            LiteRtLmBackendEngineFactory(
+                client = client,
+                memoryMonitor = FakeMemoryMonitor(listOf(600L, 750L, 800L)),
+                clockMs = { fakeClock.get() }
+            )
+        )
+
+        assertTrue(engine.load(testRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
+
+        val generationConfig = GenerationConfig(
+            maxOutputTokens = 1024,
+            temperature = 0.3f,
+            topK = 32,
+            enableThinking = true,
+            thinkingTokenBudget = 1024
+        )
+        val events = engine.generateStream("inspect build file", generationConfig).toList()
+
+        val session = client.createdSessions.single()
+        assertEquals(listOf(generationConfig), session.capturedGenerationConfigs)
+
+        assertEquals(
+            listOf(
+                TokenStreamEvent.ThinkingToken(text = "Analyzing request...", elapsedMs = 50L),
+                TokenStreamEvent.ToolCallEvent(toolName = "read_file", arguments = toolArgs),
+                TokenStreamEvent.Token(text = "Found ", elapsedMs = 100L),
+                TokenStreamEvent.Token(text = "dependency.", elapsedMs = 125L)
+            ),
+            events.dropLast(1)
+        )
+
+        val completed = events.last() as TokenStreamEvent.Completed
+        assertEquals("Found dependency.", completed.fullText)
+        assertEquals(2, completed.telemetry.decodeTokens)
+        assertEquals(100L, completed.telemetry.ttftMs)
+        assertEquals(800L, completed.telemetry.peakMemoryMb)
     }
 }

@@ -2,6 +2,13 @@
 
 package com.cinchrt.shared.chat
 
+import com.cinchrt.shared.agent.AgentLoopController
+import com.cinchrt.shared.agent.AgentTurnCallbacks
+import com.cinchrt.shared.agent.HitlApprovalMode
+import com.cinchrt.shared.agent.ThinkingStreamSplitter
+import com.cinchrt.shared.agent.ToolApprovalState
+import com.cinchrt.shared.agent.ToolCallStatus
+import com.cinchrt.shared.agent.ToolCallTrace
 import com.cinchrt.shared.engine.EngineLoadRequest
 import com.cinchrt.shared.engine.GenerationConfig
 import com.cinchrt.shared.engine.InferenceEngine
@@ -9,6 +16,8 @@ import com.cinchrt.shared.engine.TokenStreamEvent
 import com.cinchrt.shared.model.FallbackAttempt
 import com.cinchrt.shared.model.GenerationTelemetry
 import com.cinchrt.shared.model.HardwareBackend
+import com.cinchrt.shared.tools.ToolRegistry
+import com.cinchrt.shared.web.NetworkConnectivityProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -17,6 +26,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +50,11 @@ data class ChatTurn(
     val timestamp: Long,
     val isStreaming: Boolean = false,
     val wasCancelled: Boolean = false,
-    val telemetry: GenerationTelemetry? = null
+    val telemetry: GenerationTelemetry? = null,
+    val thinkingText: String = "",
+    val thinkingDurationMs: Long = 0L,
+    val isThinking: Boolean = false,
+    val toolCalls: List<ToolCallTrace> = emptyList()
 )
 
 data class ChatUiState(
@@ -52,18 +66,26 @@ data class ChatUiState(
     val fallbackHistory: List<FallbackAttempt> = emptyList(),
     val generationConfig: GenerationConfig = GenerationConfig(),
     val latestTelemetry: GenerationTelemetry? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val agentModeEnabled: Boolean = false,
+    val hitlApprovalMode: HitlApprovalMode = HitlApprovalMode.AUTO_READ_GATE_MUTATING,
+    val pendingApprovalCallId: String? = null
 )
 
 /**
  * Coordinates local chat sessions against an [InferenceEngine], managing model loading state,
- * incremental token streaming, cooperative mid-generation cancellation, and turn telemetry.
+ * incremental token streaming, cooperative mid-generation cancellation, turn telemetry,
+ * thinking traces, and optional bounded multi-step agentic tool execution.
  */
 class ChatSessionController(
     private val engine: InferenceEngine,
     private val scope: CoroutineScope,
     private val clockMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
-    private val tokenBatchIntervalMs: Long = DEFAULT_TOKEN_BATCH_INTERVAL_MS
+    private val tokenBatchIntervalMs: Long = DEFAULT_TOKEN_BATCH_INTERVAL_MS,
+    private val toolRegistryProvider: () -> ToolRegistry? = { null },
+    private val connectivityProvider: NetworkConnectivityProvider? = null,
+    private val workspaceContextProvider: () -> String? = { null },
+    private val maxToolSteps: Int = AgentLoopController.DEFAULT_MAX_TOOL_STEPS
 ) {
     companion object {
         const val DEFAULT_TOKEN_BATCH_INTERVAL_MS: Long = 50L
@@ -72,6 +94,12 @@ class ChatSessionController(
     private class ActiveStreamState(val turnId: String) {
         @Volatile
         var latestText: String = ""
+
+        @Volatile
+        var latestThinkingText: String = ""
+
+        @Volatile
+        var latestThinkingDurationMs: Long = 0L
 
         @Volatile
         var terminalHandled: Boolean = false
@@ -88,6 +116,9 @@ class ChatSessionController(
 
     @Volatile
     private var activeStreamState: ActiveStreamState? = null
+
+    @Volatile
+    private var activeAgentLoop: AgentLoopController? = null
 
     @Volatile
     private var turnSequence: Long = 0L
@@ -152,7 +183,8 @@ class ChatSessionController(
     }
 
     /**
-     * Appends a user turn and streams assistant tokens incrementally from [engine].
+     * Appends a user turn and streams assistant tokens incrementally from [engine],
+     * or delegates to [AgentLoopController] when `agentModeEnabled` is true.
      *
      * Blank prompts or requests issued while generation is already active are ignored and return `null`.
      */
@@ -161,6 +193,11 @@ class ChatSessionController(
         if (trimmedPrompt.isEmpty() || activeGenerationJob?.isActive == true || _uiState.value.isGenerating) {
             return null
         }
+
+        val currentState = _uiState.value
+        val isAgentMode = currentState.agentModeEnabled
+        val config = currentState.generationConfig
+        val historySnapshot = buildConversationHistory(currentState.messages)
 
         val now = clockMs()
         val userTurn = ChatTurn(
@@ -178,11 +215,11 @@ class ChatSessionController(
             isStreaming = true
         )
 
-        val config = _uiState.value.generationConfig
         _uiState.update { state ->
             state.copy(
                 messages = state.messages + userTurn + assistantTurn,
                 isGenerating = true,
+                pendingApprovalCallId = null,
                 errorMessage = null
             )
         }
@@ -191,43 +228,148 @@ class ChatSessionController(
         activeStreamState = streamState
         val launchedJob = scope.launch(start = CoroutineStart.LAZY) {
             val currentJob = currentCoroutineContext()[Job]
-            val buffer = StringBuilder()
-            val flushSignals = if (tokenBatchIntervalMs > 0L) Channel<Unit>(Channel.CONFLATED) else null
-            var flushJob: Job? = null
-            var firstTokenFlushed = false
-            var streamedTokenCount = 0
-            var firstTokenElapsedMs: Long? = null
-            var lastTokenElapsedMs = 0L
-
-            fun stopFlushTimer() {
-                streamState.terminalHandled = true
-                flushSignals?.close()
-                flushJob?.cancel()
+            if (isAgentMode) {
+                runAgentTurn(
+                    currentJob = currentJob,
+                    streamState = streamState,
+                    assistantTurnId = assistantTurnId,
+                    trimmedPrompt = trimmedPrompt,
+                    historySnapshot = historySnapshot,
+                    config = config
+                )
+            } else {
+                runStandardTurn(
+                    currentJob = currentJob,
+                    streamState = streamState,
+                    assistantTurnId = assistantTurnId,
+                    trimmedPrompt = trimmedPrompt,
+                    config = config
+                )
             }
+        }
+        activeGenerationJob = launchedJob
+        launchedJob.start()
+        return launchedJob
+    }
 
-            try {
-                engine.generateStream(trimmedPrompt, config).collect { event ->
-                    when (event) {
-                        is TokenStreamEvent.Token -> {
-                            streamedTokenCount += 1
-                            if (firstTokenElapsedMs == null) {
-                                firstTokenElapsedMs = event.elapsedMs
+    private suspend fun CoroutineScope.runStandardTurn(
+        currentJob: Job?,
+        streamState: ActiveStreamState,
+        assistantTurnId: String,
+        trimmedPrompt: String,
+        config: GenerationConfig
+    ) {
+        val buffer = StringBuilder()
+        val thinkingBuffer = StringBuilder()
+        val splitter = ThinkingStreamSplitter()
+        val flushSignals = if (tokenBatchIntervalMs > 0L) Channel<Unit>(Channel.CONFLATED) else null
+        var flushJob: Job? = null
+        var firstTokenFlushed = false
+        var streamedTokenCount = 0
+        var firstTokenElapsedMs: Long? = null
+        var lastTokenElapsedMs = 0L
+        var lastEventElapsedMs = 0L
+        var thinkingBaselineElapsedMs: Long? = null
+        var thinkingDurationMs = 0L
+        var isCurrentlyThinking = false
+
+        fun stopFlushTimer() {
+            streamState.terminalHandled = true
+            flushSignals?.close()
+            flushJob?.cancel()
+        }
+
+        try {
+            engine.generateStream(trimmedPrompt, config).collect { event ->
+                when (event) {
+                    is TokenStreamEvent.ToolCallEvent -> Unit
+
+                    is TokenStreamEvent.ThinkingToken -> {
+                        if (thinkingBaselineElapsedMs == null) {
+                            thinkingBaselineElapsedMs = lastEventElapsedMs
+                        }
+                        lastEventElapsedMs = maxOf(lastEventElapsedMs, event.elapsedMs)
+                        thinkingDurationMs = (event.elapsedMs - (thinkingBaselineElapsedMs ?: 0L))
+                            .coerceAtLeast(thinkingDurationMs)
+                        thinkingBuffer.append(event.text)
+                        val thinkingText = thinkingBuffer.toString()
+                        streamState.latestThinkingText = thinkingText
+                        streamState.latestThinkingDurationMs = thinkingDurationMs
+                        isCurrentlyThinking = true
+                        updateTurn(assistantTurnId) { turn ->
+                            if (turn.isStreaming) {
+                                turn.copy(
+                                    thinkingText = thinkingText,
+                                    thinkingDurationMs = thinkingDurationMs,
+                                    isThinking = true
+                                )
+                            } else {
+                                turn
                             }
-                            lastTokenElapsedMs = event.elapsedMs
-                            buffer.append(event.text)
+                        }
+                    }
+
+                    is TokenStreamEvent.Token -> {
+                        streamedTokenCount += 1
+                        if (firstTokenElapsedMs == null) {
+                            firstTokenElapsedMs = event.elapsedMs
+                        }
+                        lastTokenElapsedMs = event.elapsedMs
+
+                        val delta = splitter.processChunk(event.text)
+                        if (delta.thoughtText.isNotEmpty()) {
+                            if (thinkingBaselineElapsedMs == null) {
+                                thinkingBaselineElapsedMs = lastEventElapsedMs
+                            }
+                            thinkingDurationMs = (event.elapsedMs - (thinkingBaselineElapsedMs ?: 0L))
+                                .coerceAtLeast(thinkingDurationMs)
+                            thinkingBuffer.append(delta.thoughtText)
+                            streamState.latestThinkingText = thinkingBuffer.toString()
+                            streamState.latestThinkingDurationMs = thinkingDurationMs
+                        }
+                        lastEventElapsedMs = maxOf(lastEventElapsedMs, event.elapsedMs)
+
+                        val nextThinkingState = delta.isInsideThinking ||
+                            (delta.thoughtText.isNotEmpty() && delta.answerText.isEmpty())
+                        val thinkingChanged = nextThinkingState != isCurrentlyThinking ||
+                            delta.thoughtText.isNotEmpty()
+                        isCurrentlyThinking = nextThinkingState
+
+                        if (delta.answerText.isNotEmpty()) {
+                            buffer.append(delta.answerText)
                             val partialText = buffer.toString()
                             streamState.latestText = partialText
+                            val thinkingText = thinkingBuffer.toString()
 
                             if (!firstTokenFlushed || flushSignals == null) {
                                 firstTokenFlushed = true
                                 updateTurn(assistantTurnId) { turn ->
                                     if (turn.isStreaming) {
-                                        turn.copy(text = partialText, isStreaming = true)
+                                        turn.copy(
+                                            text = partialText,
+                                            thinkingText = thinkingText,
+                                            thinkingDurationMs = thinkingDurationMs,
+                                            isThinking = isCurrentlyThinking,
+                                            isStreaming = true
+                                        )
                                     } else {
                                         turn
                                     }
                                 }
                             } else {
+                                if (thinkingChanged) {
+                                    updateTurn(assistantTurnId) { turn ->
+                                        if (turn.isStreaming) {
+                                            turn.copy(
+                                                thinkingText = thinkingText,
+                                                thinkingDurationMs = thinkingDurationMs,
+                                                isThinking = isCurrentlyThinking
+                                            )
+                                        } else {
+                                            turn
+                                        }
+                                    }
+                                }
                                 flushSignals.trySend(Unit)
                                 if (flushJob == null) {
                                     flushJob = launch {
@@ -249,96 +391,298 @@ class ChatSessionController(
                                     streamState.flushJob = flushJob
                                 }
                             }
+                        } else if (thinkingChanged) {
+                            val thinkingText = thinkingBuffer.toString()
+                            updateTurn(assistantTurnId) { turn ->
+                                if (turn.isStreaming) {
+                                    turn.copy(
+                                        thinkingText = thinkingText,
+                                        thinkingDurationMs = thinkingDurationMs,
+                                        isThinking = isCurrentlyThinking
+                                    )
+                                } else {
+                                    turn
+                                }
+                            }
+                        }
+                    }
+
+                    is TokenStreamEvent.Completed -> {
+                        stopFlushTimer()
+                        val tail = splitter.finish()
+                        if (tail.thoughtText.isNotEmpty()) {
+                            thinkingBuffer.append(tail.thoughtText)
+                        }
+                        if (tail.answerText.isNotEmpty()) {
+                            buffer.append(tail.answerText)
                         }
 
-                        is TokenStreamEvent.Completed -> {
-                            stopFlushTimer()
-                            val finalText = if (event.fullText.isNotEmpty()) {
-                                event.fullText
+                        val finalText = if (event.fullText.isNotEmpty()) {
+                            val fullSplitter = ThinkingStreamSplitter()
+                            val d1 = fullSplitter.processChunk(event.fullText)
+                            val d2 = fullSplitter.finish()
+                            val completedThought = d1.thoughtText + d2.thoughtText
+                            val completedAnswer = d1.answerText + d2.answerText
+                            if (thinkingBuffer.isEmpty() && completedThought.isNotEmpty()) {
+                                thinkingBuffer.append(completedThought)
+                            }
+                            if (completedAnswer.isNotEmpty() || buffer.isEmpty()) {
+                                completedAnswer
                             } else {
                                 buffer.toString()
                             }
-                            streamState.latestText = finalText
-                            val resolvedTelemetry = reconcileTelemetry(
-                                reported = event.telemetry,
-                                streamedTokens = streamedTokenCount,
-                                firstTokenElapsedMs = firstTokenElapsedMs,
-                                lastTokenElapsedMs = lastTokenElapsedMs
-                            )
-                            updateTurn(assistantTurnId) { turn ->
-                                turn.copy(
-                                    text = finalText,
-                                    isStreaming = false,
-                                    wasCancelled = false,
-                                    telemetry = resolvedTelemetry
-                                )
-                            }
-                            _uiState.update { state ->
-                                state.copy(
-                                    isGenerating = false,
-                                    activeBackend = resolvedTelemetry.activeBackend,
-                                    fallbackHistory = resolvedTelemetry.fallbackHistory,
-                                    latestTelemetry = resolvedTelemetry,
-                                    errorMessage = null
-                                )
-                            }
-                        }
-
-                        is TokenStreamEvent.Failed -> {
-                            stopFlushTimer()
-                            val partialText = buffer.toString()
-                            updateTurn(assistantTurnId) { turn ->
-                                turn.copy(
-                                    text = partialText,
-                                    isStreaming = false,
-                                    wasCancelled = false
-                                )
-                            }
-                            _uiState.update { state ->
-                                state.copy(
-                                    isGenerating = false,
-                                    errorMessage = event.message
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (!streamState.terminalHandled) {
-                    stopFlushTimer()
-                    val partialText = buffer.toString()
-                    updateTurn(assistantTurnId) { turn ->
-                        turn.copy(text = partialText, isStreaming = false)
-                    }
-                    _uiState.update { it.copy(isGenerating = false) }
-                }
-            } catch (cancelled: CancellationException) {
-                stopFlushTimer()
-                val partialText = buffer.toString()
-                withContext(NonCancellable) {
-                    updateTurn(assistantTurnId) { turn ->
-                        val resolvedText = if (partialText.length > turn.text.length) {
-                            partialText
                         } else {
-                            turn.text
+                            buffer.toString()
                         }
-                        turn.copy(
-                            text = resolvedText,
-                            isStreaming = false,
-                            wasCancelled = true
+
+                        val finalThinking = thinkingBuffer.toString()
+                        streamState.latestText = finalText
+                        streamState.latestThinkingText = finalThinking
+                        streamState.latestThinkingDurationMs = thinkingDurationMs
+
+                        val resolvedTelemetry = reconcileTelemetry(
+                            reported = event.telemetry,
+                            streamedTokens = streamedTokenCount,
+                            firstTokenElapsedMs = firstTokenElapsedMs,
+                            lastTokenElapsedMs = lastTokenElapsedMs
                         )
+                        updateTurn(assistantTurnId) { turn ->
+                            turn.copy(
+                                text = finalText,
+                                thinkingText = finalThinking,
+                                thinkingDurationMs = thinkingDurationMs,
+                                isThinking = false,
+                                isStreaming = false,
+                                wasCancelled = false,
+                                telemetry = resolvedTelemetry
+                            )
+                        }
+                        _uiState.update { state ->
+                            state.copy(
+                                isGenerating = false,
+                                activeBackend = resolvedTelemetry.activeBackend,
+                                fallbackHistory = resolvedTelemetry.fallbackHistory,
+                                latestTelemetry = resolvedTelemetry,
+                                errorMessage = null
+                            )
+                        }
                     }
-                    if (activeGenerationJob == null || activeGenerationJob === currentJob) {
-                        _uiState.update { it.copy(isGenerating = false) }
+
+                    is TokenStreamEvent.Failed -> {
+                        stopFlushTimer()
+                        val tail = splitter.finish()
+                        if (tail.thoughtText.isNotEmpty()) {
+                            thinkingBuffer.append(tail.thoughtText)
+                        }
+                        if (tail.answerText.isNotEmpty()) {
+                            buffer.append(tail.answerText)
+                        }
+                        val partialText = buffer.toString()
+                        val partialThinking = thinkingBuffer.toString()
+                        updateTurn(assistantTurnId) { turn ->
+                            turn.copy(
+                                text = partialText,
+                                thinkingText = partialThinking,
+                                thinkingDurationMs = thinkingDurationMs,
+                                isThinking = false,
+                                isStreaming = false,
+                                wasCancelled = false
+                            )
+                        }
+                        _uiState.update { state ->
+                            state.copy(
+                                isGenerating = false,
+                                errorMessage = event.message
+                            )
+                        }
                     }
                 }
-                throw cancelled
-            } catch (error: Throwable) {
+            }
+
+            if (!streamState.terminalHandled) {
                 stopFlushTimer()
+                val tail = splitter.finish()
+                if (tail.thoughtText.isNotEmpty()) {
+                    thinkingBuffer.append(tail.thoughtText)
+                }
+                if (tail.answerText.isNotEmpty()) {
+                    buffer.append(tail.answerText)
+                }
                 val partialText = buffer.toString()
+                val partialThinking = thinkingBuffer.toString()
                 updateTurn(assistantTurnId) { turn ->
                     turn.copy(
                         text = partialText,
+                        thinkingText = partialThinking,
+                        thinkingDurationMs = thinkingDurationMs,
+                        isThinking = false,
+                        isStreaming = false
+                    )
+                }
+                _uiState.update { it.copy(isGenerating = false) }
+            }
+        } catch (cancelled: CancellationException) {
+            stopFlushTimer()
+            val tail = splitter.finish()
+            if (tail.thoughtText.isNotEmpty()) {
+                thinkingBuffer.append(tail.thoughtText)
+            }
+            if (tail.answerText.isNotEmpty()) {
+                buffer.append(tail.answerText)
+            }
+            val partialText = buffer.toString()
+            val partialThinking = thinkingBuffer.toString()
+            withContext(NonCancellable) {
+                updateTurn(assistantTurnId) { turn ->
+                    val resolvedText = if (partialText.length > turn.text.length) {
+                        partialText
+                    } else {
+                        turn.text
+                    }
+                    val resolvedThinking = if (partialThinking.length > turn.thinkingText.length) {
+                        partialThinking
+                    } else {
+                        turn.thinkingText
+                    }
+                    turn.copy(
+                        text = resolvedText,
+                        thinkingText = resolvedThinking,
+                        thinkingDurationMs = maxOf(turn.thinkingDurationMs, thinkingDurationMs),
+                        isThinking = false,
+                        isStreaming = false,
+                        wasCancelled = true
+                    )
+                }
+                if (activeGenerationJob == null || activeGenerationJob === currentJob) {
+                    _uiState.update { it.copy(isGenerating = false) }
+                }
+            }
+            throw cancelled
+        } catch (error: Throwable) {
+            stopFlushTimer()
+            val tail = splitter.finish()
+            if (tail.thoughtText.isNotEmpty()) {
+                thinkingBuffer.append(tail.thoughtText)
+            }
+            if (tail.answerText.isNotEmpty()) {
+                buffer.append(tail.answerText)
+            }
+            val partialText = buffer.toString()
+            val partialThinking = thinkingBuffer.toString()
+            updateTurn(assistantTurnId) { turn ->
+                turn.copy(
+                    text = partialText,
+                    thinkingText = partialThinking,
+                    thinkingDurationMs = thinkingDurationMs,
+                    isThinking = false,
+                    isStreaming = false,
+                    wasCancelled = false
+                )
+            }
+            _uiState.update { state ->
+                state.copy(
+                    isGenerating = false,
+                    errorMessage = error.message ?: "Inference generation failed"
+                )
+            }
+        } finally {
+            stopFlushTimer()
+            if (activeGenerationJob === currentJob) {
+                activeGenerationJob = null
+            }
+            if (activeStreamState === streamState) {
+                activeStreamState = null
+            }
+        }
+    }
+
+    private suspend fun runAgentTurn(
+        currentJob: Job?,
+        streamState: ActiveStreamState,
+        assistantTurnId: String,
+        trimmedPrompt: String,
+        historySnapshot: List<Pair<String, String>>,
+        config: GenerationConfig
+    ) {
+        val registry = toolRegistryProvider() ?: ToolRegistry(emptyList())
+        val loop = AgentLoopController(
+            engine = engine,
+            toolRegistry = registry,
+            connectivityProvider = connectivityProvider,
+            workspaceContextProvider = workspaceContextProvider,
+            maxToolSteps = maxToolSteps,
+            clockMs = clockMs
+        )
+        activeAgentLoop = loop
+
+        val callbacks = object : AgentTurnCallbacks {
+            override fun onThinkingUpdated(
+                thinkingText: String,
+                thinkingDurationMs: Long,
+                isThinking: Boolean
+            ) {
+                if (streamState.terminalHandled || activeGenerationJob !== currentJob) return
+                streamState.latestThinkingText = thinkingText
+                streamState.latestThinkingDurationMs = thinkingDurationMs
+                updateTurn(assistantTurnId) { turn ->
+                    if (turn.isStreaming) {
+                        turn.copy(
+                            thinkingText = thinkingText,
+                            thinkingDurationMs = thinkingDurationMs,
+                            isThinking = isThinking
+                        )
+                    } else {
+                        turn
+                    }
+                }
+            }
+
+            override fun onAnswerTextUpdated(answerText: String) {
+                if (streamState.terminalHandled || activeGenerationJob !== currentJob) return
+                streamState.latestText = answerText
+                updateTurn(assistantTurnId) { turn ->
+                    if (turn.isStreaming) {
+                        turn.copy(text = answerText)
+                    } else {
+                        turn
+                    }
+                }
+            }
+
+            override fun onToolCallsUpdated(
+                toolCalls: List<ToolCallTrace>,
+                pendingApprovalCallId: String?
+            ) {
+                updateTurn(assistantTurnId) { turn ->
+                    turn.copy(toolCalls = toolCalls)
+                }
+                if (!streamState.terminalHandled && activeGenerationJob === currentJob) {
+                    _uiState.update { it.copy(pendingApprovalCallId = pendingApprovalCallId) }
+                }
+            }
+        }
+
+        try {
+            val result = loop.runTurn(
+                userPrompt = trimmedPrompt,
+                conversationHistory = historySnapshot,
+                generationConfig = config,
+                hitlModeProvider = { _uiState.value.hitlApprovalMode },
+                callbacks = callbacks
+            )
+            streamState.terminalHandled = true
+            streamState.latestText = result.finalText
+            streamState.latestThinkingText = result.thinkingText
+            streamState.latestThinkingDurationMs = result.thinkingDurationMs
+
+            if (result.failedErrorMessage != null) {
+                updateTurn(assistantTurnId) { turn ->
+                    turn.copy(
+                        text = result.finalText,
+                        thinkingText = result.thinkingText,
+                        thinkingDurationMs = result.thinkingDurationMs,
+                        isThinking = false,
+                        toolCalls = result.toolCalls,
                         isStreaming = false,
                         wasCancelled = false
                     )
@@ -346,40 +690,130 @@ class ChatSessionController(
                 _uiState.update { state ->
                     state.copy(
                         isGenerating = false,
-                        errorMessage = error.message ?: "Inference generation failed"
+                        pendingApprovalCallId = null,
+                        errorMessage = result.failedErrorMessage
                     )
                 }
-            } finally {
-                stopFlushTimer()
-                if (activeGenerationJob === currentJob) {
-                    activeGenerationJob = null
+            } else {
+                updateTurn(assistantTurnId) { turn ->
+                    turn.copy(
+                        text = result.finalText,
+                        thinkingText = result.thinkingText,
+                        thinkingDurationMs = result.thinkingDurationMs,
+                        isThinking = false,
+                        toolCalls = result.toolCalls,
+                        isStreaming = false,
+                        wasCancelled = false,
+                        telemetry = result.telemetry
+                    )
                 }
-                if (activeStreamState === streamState) {
-                    activeStreamState = null
+                _uiState.update { state ->
+                    state.copy(
+                        isGenerating = false,
+                        pendingApprovalCallId = null,
+                        activeBackend = result.telemetry?.activeBackend ?: state.activeBackend,
+                        fallbackHistory = result.telemetry?.fallbackHistory ?: state.fallbackHistory,
+                        latestTelemetry = result.telemetry ?: state.latestTelemetry,
+                        errorMessage = null
+                    )
                 }
             }
+        } catch (cancelled: CancellationException) {
+            streamState.terminalHandled = true
+            withContext(NonCancellable) {
+                updateTurn(assistantTurnId) { turn ->
+                    val cancelledTraces = cancelActiveTraces(turn.toolCalls)
+                    val resolvedText = if (streamState.latestText.length > turn.text.length) {
+                        streamState.latestText
+                    } else {
+                        turn.text
+                    }
+                    val resolvedThinking = if (streamState.latestThinkingText.length > turn.thinkingText.length) {
+                        streamState.latestThinkingText
+                    } else {
+                        turn.thinkingText
+                    }
+                    turn.copy(
+                        text = resolvedText,
+                        thinkingText = resolvedThinking,
+                        thinkingDurationMs = maxOf(
+                            turn.thinkingDurationMs,
+                            streamState.latestThinkingDurationMs
+                        ),
+                        isThinking = false,
+                        toolCalls = cancelledTraces,
+                        isStreaming = false,
+                        wasCancelled = true
+                    )
+                }
+                if (activeGenerationJob == null || activeGenerationJob === currentJob) {
+                    _uiState.update { state ->
+                        state.copy(
+                            isGenerating = false,
+                            pendingApprovalCallId = null
+                        )
+                    }
+                }
+            }
+            throw cancelled
+        } catch (error: Throwable) {
+            streamState.terminalHandled = true
+            updateTurn(assistantTurnId) { turn ->
+                turn.copy(
+                    text = streamState.latestText.ifEmpty { turn.text },
+                    thinkingText = streamState.latestThinkingText.ifEmpty { turn.thinkingText },
+                    thinkingDurationMs = maxOf(
+                        turn.thinkingDurationMs,
+                        streamState.latestThinkingDurationMs
+                    ),
+                    isThinking = false,
+                    isStreaming = false,
+                    wasCancelled = false
+                )
+            }
+            _uiState.update { state ->
+                state.copy(
+                    isGenerating = false,
+                    pendingApprovalCallId = null,
+                    errorMessage = error.message ?: "Agentic generation failed"
+                )
+            }
+        } finally {
+            streamState.terminalHandled = true
+            if (activeAgentLoop === loop) {
+                activeAgentLoop = null
+            }
+            if (activeGenerationJob === currentJob) {
+                activeGenerationJob = null
+            }
+            if (activeStreamState === streamState) {
+                activeStreamState = null
+            }
         }
-        activeGenerationJob = launchedJob
-        launchedJob.start()
-        return launchedJob
     }
 
     /**
-     * Cancels the active generation [Job], synchronously flushes any buffered tokens on the active
-     * assistant turn with `wasCancelled = true`, and resets `isGenerating = false`.
+     * Cancels the active generation [Job], cancels any pending HITL tool approvals, synchronously
+     * flushes any buffered tokens on the active assistant turn with `wasCancelled = true`, and
+     * resets `isGenerating = false`.
      */
     fun stopGeneration() {
         val jobToCancel = activeGenerationJob
         val streamToStop = activeStreamState
+        val loopToCancel = activeAgentLoop
         activeGenerationJob = null
         activeStreamState = null
+        activeAgentLoop = null
 
         streamToStop?.terminalHandled = true
         streamToStop?.flushJob?.cancel(CancellationException("Generation stopped by user"))
+        loopToCancel?.cancelPendingApprovals()
         jobToCancel?.cancel(CancellationException("Generation stopped by user"))
 
         val targetTurnId = streamToStop?.turnId
         val bufferedSnapshot = streamToStop?.latestText.orEmpty()
+        val bufferedThinking = streamToStop?.latestThinkingText.orEmpty()
+        val bufferedThinkingDuration = streamToStop?.latestThinkingDurationMs ?: 0L
 
         _uiState.update { state ->
             val updatedMessages = state.messages.map { turn ->
@@ -389,8 +823,17 @@ class ChatSessionController(
                     } else {
                         turn.text
                     }
+                    val resolvedThinking = if (bufferedThinking.length > turn.thinkingText.length) {
+                        bufferedThinking
+                    } else {
+                        turn.thinkingText
+                    }
                     turn.copy(
                         text = resolvedText,
+                        thinkingText = resolvedThinking,
+                        thinkingDurationMs = maxOf(turn.thinkingDurationMs, bufferedThinkingDuration),
+                        isThinking = false,
+                        toolCalls = cancelActiveTraces(turn.toolCalls),
                         isStreaming = false,
                         wasCancelled = true
                     )
@@ -400,9 +843,26 @@ class ChatSessionController(
             }
             state.copy(
                 messages = updatedMessages,
-                isGenerating = false
+                isGenerating = false,
+                pendingApprovalCallId = null
             )
         }
+    }
+
+    fun setAgentMode(enabled: Boolean) {
+        _uiState.update { it.copy(agentModeEnabled = enabled) }
+    }
+
+    fun setHitlApprovalMode(mode: HitlApprovalMode) {
+        _uiState.update { it.copy(hitlApprovalMode = mode) }
+    }
+
+    fun approveToolCall(callId: String) {
+        activeAgentLoop?.approveToolCall(callId)
+    }
+
+    fun rejectToolCall(callId: String) {
+        activeAgentLoop?.rejectToolCall(callId)
     }
 
     fun updateGenerationConfig(config: GenerationConfig) {
@@ -416,9 +876,57 @@ class ChatSessionController(
                 messages = emptyList(),
                 latestTelemetry = null,
                 errorMessage = null,
-                isGenerating = false
+                isGenerating = false,
+                pendingApprovalCallId = null
             )
         }
+    }
+
+    private fun cancelActiveTraces(traces: List<ToolCallTrace>): List<ToolCallTrace> {
+        if (traces.isEmpty()) return traces
+        return traces.map { trace ->
+            if (trace.status == ToolCallStatus.PENDING_APPROVAL || trace.status == ToolCallStatus.RUNNING) {
+                trace.copy(
+                    approvalState = if (trace.approvalState == ToolApprovalState.PENDING) {
+                        ToolApprovalState.CANCELLED
+                    } else {
+                        trace.approvalState
+                    },
+                    status = ToolCallStatus.CANCELLED
+                )
+            } else {
+                trace
+            }
+        }
+    }
+
+    private fun buildConversationHistory(messages: List<ChatTurn>): List<Pair<String, String>> {
+        if (messages.isEmpty()) return emptyList()
+        val pairs = mutableListOf<Pair<String, String>>()
+        var pendingUser: String? = null
+        for (turn in messages) {
+            when (turn.role) {
+                ChatRole.USER -> {
+                    if (pendingUser != null) {
+                        pairs.add(pendingUser to "")
+                    }
+                    pendingUser = turn.text
+                }
+                ChatRole.ASSISTANT -> {
+                    val userText = pendingUser
+                    if (userText != null) {
+                        if (!turn.wasCancelled || turn.text.isNotBlank()) {
+                            pairs.add(userText to turn.text)
+                        }
+                        pendingUser = null
+                    }
+                }
+            }
+        }
+        if (pendingUser != null) {
+            pairs.add(pendingUser to "")
+        }
+        return pairs
     }
 
     private fun updateTurn(turnId: String, transform: (ChatTurn) -> ChatTurn) {
