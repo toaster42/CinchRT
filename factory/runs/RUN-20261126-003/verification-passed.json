@@ -1,0 +1,81 @@
+{
+  "runId": "RUN-20261126-003",
+  "specPath": "factory/specs/SPEC-003-phase2-workspace-termux-bridge.md",
+  "verifiedAtUtc": "2026-11-27T08:06:45Z",
+  "commands": [
+    {
+      "name": "dependency_diff",
+      "command": "git diff -- gradle/libs.versions.toml build.gradle.kts shared/build.gradle.kts androidApp/build.gradle.kts",
+      "exitCode": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "& $gradleBat :shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "test",
+      "command": "& $gradleBat :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0,
+      "passed": 197,
+      "failed": 0,
+      "skipped": 0,
+      "sharedJvmTests": 87,
+      "androidDebugUnitTests": 110
+    },
+    {
+      "name": "lint",
+      "command": "& $gradleBat :androidApp:lintDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "build",
+      "command": "& $gradleBat :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "Empty git diff on gradle/libs.versions.toml and all *.gradle.kts files (zero new dependencies); typecheck, lintDebug, assembleDebug, :shared:jvmTest (87/87), and :androidApp:testDebugUnitTest (110/110) all exited 0 offline."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "WorkspacePathConfinerTest (3/3) and WorkspacesRepositoryTest (2/2) passed, verifying traversal/NUL/absolute path rejection, slug normalization, and atomic JSON persistence/reload across TERMUX_POSIX and SAF_TREE workspaces."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "JvmLocalWorkspaceFileSystemTest (3/3), SafWorkspaceFileSystemTest (4/4), TermuxBridgeWorkspaceFileSystemTest (7/7), WorkspaceSearchEngineTest (2/2), and WorkspaceToolsIntegrationJvmTest (4/4) passed, verifying list_files, read_file, search_files, depth/hidden/ignored dir rules, binary/size caps, and symlink/root confinement."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "UnifiedDiffApplierTest (4/4) and WorkspaceToolsIntegrationJvmTest.applyPatchSupportsDryRunAtomicApplyAndConflictProtectionOnDisk passed, verifying single/multi-hunk diffs, dryRun=true non-mutation, atomic apply, and hunk mismatch rejection."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "TermuxCommandBridgeTest (9/9) passed under Robolectric @Config(sdk=[34]), verifying AndroidManifest <queries>/<uses-permission>/non-exported TermuxResultReceiver, explicit RunCommandService Intent with FLAG_MUTABLE|FLAG_ONE_SHOT PendingIntent, nonce/replay rejection, truncation parsing, allow-external-apps=true diagnostics, and timeouts."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "GitPorcelainParserTest (2/2), GitWorkflowServiceTest (7/7), and KeystoreGitTokenStoreTest (4/4) passed, verifying direct git argument vectors, SSH/HTTPS/branch/path option-injection rejection, porcelain v1 parsing, Keystore AES-GCM PAT encryption, non-echoing validation, and secret redaction."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": "ToolRegistryTest (6/6) passed, verifying all 7 core tools (list_files, read_file, search_files, apply_patch, run_command, git_status, git_diff), ToolCallProbeSuite payload alignment, strict argument validation, and structured ToolExecutionResult responses."
+    },
+    {
+      "id": "AC-8",
+      "status": "pass",
+      "evidence": "AdaptiveAppNavigationTest (3/3), WorkspaceScreenUiTest (5/5), and CommandHistoryStoreTest (2/2) passed under Robolectric @Config(sdk=[34]), verifying 4 destinations across w412dp and w840dp layouts, Termux diagnostics, Git/PAT flows, SAF files/search/patch dry-run+apply, Termux runner history, and Activity recreation state survival."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}

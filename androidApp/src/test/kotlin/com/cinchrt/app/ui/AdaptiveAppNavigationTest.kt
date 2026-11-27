@@ -98,6 +98,12 @@ class AdaptiveAppNavigationTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("benchmark_compact_layout").assertIsDisplayed()
             composeRule.onNodeWithTag("run_benchmark_button").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("nav_workspace").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_compact_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_health_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_open_saf_button").assertIsDisplayed()
         }
     }
 
@@ -124,6 +130,14 @@ class AdaptiveAppNavigationTest {
             composeRule.onNodeWithTag("benchmark_expanded_layout").assertIsDisplayed()
             composeRule.onNodeWithText("Hardware Benchmark Runner").assertIsDisplayed()
             composeRule.onNodeWithText("Side-by-Side Comparison").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("nav_workspace").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_expanded_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_health_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_patch").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_runner").assertIsDisplayed()
         }
     }
 

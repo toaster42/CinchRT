@@ -19,16 +19,29 @@ import com.cinchrt.app.runtime.DeviceMemoryMonitor
 import com.cinchrt.app.runtime.LiteRtLmInferenceEngine
 import com.cinchrt.app.storage.BenchmarkHistoryStore
 import com.cinchrt.app.storage.InstalledModelsRepository
+import com.cinchrt.app.termux.TermuxCommandBridge
 import com.cinchrt.app.ui.benchmark.BenchmarkViewModel
 import com.cinchrt.app.ui.chat.ChatViewModel
 import com.cinchrt.app.ui.models.ModelsViewModel
+import com.cinchrt.app.ui.workspace.WorkspaceViewModel
+import com.cinchrt.app.workspace.AndroidSafTreeRootProvider
+import com.cinchrt.app.workspace.CommandHistoryStore
+import com.cinchrt.app.workspace.GitTokenStore
+import com.cinchrt.app.workspace.KeystoreGitTokenStore
+import com.cinchrt.app.workspace.SafTreeRootProvider
+import com.cinchrt.app.workspace.WorkspaceFileSystemResolver
+import com.cinchrt.app.workspace.WorkspacesRepository
 import com.cinchrt.shared.benchmark.BenchmarkRunner
 import com.cinchrt.shared.benchmark.ToolCallProbeSuite
 import com.cinchrt.shared.catalog.CatalogLoader
 import com.cinchrt.shared.chat.ChatSessionController
 import com.cinchrt.shared.engine.InferenceEngine
+import com.cinchrt.shared.execution.CommandExecutor
+import com.cinchrt.shared.git.GitWorkflowService
 import com.cinchrt.shared.model.ModelCatalogEntry
 import com.cinchrt.shared.model.RamCompatibilityClassifier
+import com.cinchrt.shared.tools.CoreCodingTools
+import com.cinchrt.shared.tools.ToolRegistry
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +70,14 @@ class AppContainer internal constructor(
     val toolCallProbeSuite: ToolCallProbeSuite,
     val chatSessionController: ChatSessionController,
     val benchmarkRunner: BenchmarkRunner,
+    val commandExecutor: CommandExecutor,
+    val workspacesRepository: WorkspacesRepository,
+    val commandHistoryStore: CommandHistoryStore,
+    val gitTokenStore: GitTokenStore,
+    val safTreeRootProvider: SafTreeRootProvider,
+    val workspaceFileSystemResolver: WorkspaceFileSystemResolver,
+    val gitWorkflowService: GitWorkflowService,
+    val toolRegistry: ToolRegistry,
     val deviceModelName: String,
     val appScope: CoroutineScope,
 ) {
@@ -99,6 +120,36 @@ class AppContainer internal constructor(
                 scope = appScope,
             )
             val benchmarkRunner = BenchmarkRunner(engine = inferenceEngine)
+            val commandExecutor = TermuxCommandBridge(appContext)
+            val workspacesRepository = WorkspacesRepository(filesDir)
+            val gitTokenStore = KeystoreGitTokenStore(appContext)
+            val commandHistoryStore = CommandHistoryStore(
+                filesDir = filesDir,
+                secretRedactor = gitTokenStore::redactSecrets,
+            )
+            val safTreeRootProvider = AndroidSafTreeRootProvider(appContext)
+            val workspaceFileSystemResolver = WorkspaceFileSystemResolver(
+                safRootProvider = safTreeRootProvider,
+                commandExecutor = commandExecutor,
+                ioDispatcher = Dispatchers.IO,
+            )
+            val gitWorkflowService = GitWorkflowService(
+                executor = commandExecutor,
+                secretRedactor = gitTokenStore::redactSecrets,
+            )
+            val toolRegistry = CoreCodingTools.createRegistry(
+                fileSystemProvider = {
+                    workspacesRepository.activeWorkspace.value?.let { workspace ->
+                        workspaceFileSystemResolver.resolve(workspace).getOrNull()
+                    }
+                },
+                commandExecutor = commandExecutor,
+                gitWorkflowService = gitWorkflowService,
+                termuxDirProvider = {
+                    workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
+                },
+                secretRedactor = gitTokenStore::redactSecrets,
+            )
 
             return AppContainer(
                 appContext = appContext,
@@ -118,6 +169,14 @@ class AppContainer internal constructor(
                 toolCallProbeSuite = ToolCallProbeSuite,
                 chatSessionController = chatSessionController,
                 benchmarkRunner = benchmarkRunner,
+                commandExecutor = commandExecutor,
+                workspacesRepository = workspacesRepository,
+                commandHistoryStore = commandHistoryStore,
+                gitTokenStore = gitTokenStore,
+                safTreeRootProvider = safTreeRootProvider,
+                workspaceFileSystemResolver = workspaceFileSystemResolver,
+                gitWorkflowService = gitWorkflowService,
+                toolRegistry = toolRegistry,
                 deviceModelName = resolveDeviceModelName(),
                 appScope = appScope,
             )
@@ -137,6 +196,9 @@ class AppContainer internal constructor(
             deviceModelName: String = "Pixel Fold (Test)",
             mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
             benchmarkRunner: BenchmarkRunner = BenchmarkRunner(engine = inferenceEngine),
+            commandExecutor: CommandExecutor = TermuxCommandBridge(context),
+            gitTokenStore: GitTokenStore = KeystoreGitTokenStore(context),
+            safTreeRootProvider: SafTreeRootProvider = AndroidSafTreeRootProvider(context),
         ): AppContainer {
             val appContext = context.applicationContext ?: context
             filesDir.mkdirs()
@@ -162,6 +224,33 @@ class AppContainer internal constructor(
                 engine = inferenceEngine,
                 scope = appScope,
             )
+            val workspacesRepository = WorkspacesRepository(filesDir)
+            val commandHistoryStore = CommandHistoryStore(
+                filesDir = filesDir,
+                secretRedactor = gitTokenStore::redactSecrets,
+            )
+            val workspaceFileSystemResolver = WorkspaceFileSystemResolver(
+                safRootProvider = safTreeRootProvider,
+                commandExecutor = commandExecutor,
+                ioDispatcher = Dispatchers.IO,
+            )
+            val gitWorkflowService = GitWorkflowService(
+                executor = commandExecutor,
+                secretRedactor = gitTokenStore::redactSecrets,
+            )
+            val toolRegistry = CoreCodingTools.createRegistry(
+                fileSystemProvider = {
+                    workspacesRepository.activeWorkspace.value?.let { workspace ->
+                        workspaceFileSystemResolver.resolve(workspace).getOrNull()
+                    }
+                },
+                commandExecutor = commandExecutor,
+                gitWorkflowService = gitWorkflowService,
+                termuxDirProvider = {
+                    workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
+                },
+                secretRedactor = gitTokenStore::redactSecrets,
+            )
 
             return AppContainer(
                 appContext = appContext,
@@ -181,6 +270,14 @@ class AppContainer internal constructor(
                 toolCallProbeSuite = ToolCallProbeSuite,
                 chatSessionController = chatSessionController,
                 benchmarkRunner = benchmarkRunner,
+                commandExecutor = commandExecutor,
+                workspacesRepository = workspacesRepository,
+                commandHistoryStore = commandHistoryStore,
+                gitTokenStore = gitTokenStore,
+                safTreeRootProvider = safTreeRootProvider,
+                workspaceFileSystemResolver = workspaceFileSystemResolver,
+                gitWorkflowService = gitWorkflowService,
+                toolRegistry = toolRegistry,
                 deviceModelName = deviceModelName,
                 appScope = appScope,
             )
@@ -279,6 +376,17 @@ internal class CinchRtViewModelFactory(
             chatSessionController = container.chatSessionController,
             cacheDir = container.cacheDir,
             deviceModelName = container.deviceModelName,
+        ) as T
+
+        modelClass.isAssignableFrom(WorkspaceViewModel::class.java) -> WorkspaceViewModel(
+            appContext = container.appContext,
+            commandExecutor = container.commandExecutor,
+            workspacesRepository = container.workspacesRepository,
+            commandHistoryStore = container.commandHistoryStore,
+            gitTokenStore = container.gitTokenStore,
+            workspaceFileSystemResolver = container.workspaceFileSystemResolver,
+            gitWorkflowService = container.gitWorkflowService,
+            toolRegistry = container.toolRegistry,
         ) as T
 
         else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

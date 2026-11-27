@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.ModelTraining
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -30,6 +31,8 @@ import com.cinchrt.app.ui.chat.ChatScreen
 import com.cinchrt.app.ui.chat.ChatViewModel
 import com.cinchrt.app.ui.models.ModelsScreen
 import com.cinchrt.app.ui.models.ModelsViewModel
+import com.cinchrt.app.ui.workspace.WorkspaceScreen
+import com.cinchrt.app.ui.workspace.WorkspaceViewModel
 
 enum class CinchRtDestination(
     val label: String,
@@ -39,6 +42,7 @@ enum class CinchRtDestination(
     MODELS("Models", Icons.Outlined.ModelTraining, "nav_models"),
     CHAT("Chat", Icons.AutoMirrored.Outlined.Chat, "nav_chat"),
     BENCHMARK("Benchmark", Icons.Outlined.Speed, "nav_benchmark"),
+    WORKSPACE("Workspace", Icons.Outlined.FolderOpen, "nav_workspace"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -47,6 +51,7 @@ fun CinchRtApp(
     modelsViewModel: ModelsViewModel,
     chatViewModel: ChatViewModel,
     benchmarkViewModel: BenchmarkViewModel,
+    workspaceViewModel: WorkspaceViewModel,
     modifier: Modifier = Modifier,
     initialDestination: CinchRtDestination = CinchRtDestination.MODELS,
 ) {
@@ -113,6 +118,12 @@ fun CinchRtApp(
 
                 CinchRtDestination.BENCHMARK -> BenchmarkScreen(
                     viewModel = benchmarkViewModel,
+                    isExpanded = isExpanded,
+                    modifier = contentModifier,
+                )
+
+                CinchRtDestination.WORKSPACE -> WorkspaceScreen(
+                    viewModel = workspaceViewModel,
                     isExpanded = isExpanded,
                     modifier = contentModifier,
                 )

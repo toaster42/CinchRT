@@ -1,0 +1,10 @@
+{"timestampUtc":"2026-11-27T07:19:08Z","conversationId":"722e7a54-715f-49a8-ab9f-2867147afeb9","stepIdx":5,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T07:27:02Z","conversationId":"60327e36-cf5b-4fc2-b53e-d3bfc8e5e266","stepIdx":18,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T07:27:02Z","conversationId":"60327e36-cf5b-4fc2-b53e-d3bfc8e5e266","stepIdx":20,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T07:29:22Z","conversationId":"60327e36-cf5b-4fc2-b53e-d3bfc8e5e266","stepIdx":32,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T07:29:22Z","conversationId":"60327e36-cf5b-4fc2-b53e-d3bfc8e5e266","stepIdx":33,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T07:34:52Z","conversationId":"01a94e8d-23fa-4423-aa3d-0e80ade88480","stepIdx":72,"tool":"edit_file","error":"target content not found in the file; the Target must exactly match existing file text, including whitespace"}
+{"timestampUtc":"2026-11-27T07:42:46Z","conversationId":"30e598e6-ee10-40e9-961f-2fe5a37bc3e8","stepIdx":39,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T07:43:26Z","conversationId":"b33ba9f7-e1e1-464d-b5db-cfc153b5c9f5","stepIdx":61,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T08:09:30Z","conversationId":"79c6d99a-b841-4b4d-9236-a683f74c0683","stepIdx":7,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T08:09:54Z","conversationId":"79c6d99a-b841-4b4d-9236-a683f74c0683","stepIdx":19,"tool":"write_file","error":"ArtifactMetadata was provided but c:\\Users\\micha\\Documents\\Projects\\CinchRT\\factory\\runs\\RUN-20261126-003\\release-packet.md is not a valid artifact path; artifacts must be in C:\\Users\\micha\\.gemini\\antigravity\\brain\\79c6d99a-b841-4b4d-9236-a683f74c0683/"}
