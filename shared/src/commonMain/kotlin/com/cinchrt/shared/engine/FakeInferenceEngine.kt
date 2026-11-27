@@ -11,7 +11,17 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import kotlin.concurrent.Volatile
+
+/**
+ * Scripted chunk model for [FakeBackendEngineFactory] and [FakeInferenceEngine] streams.
+ */
+sealed interface FakeStreamChunk {
+    data class Thinking(val text: String) : FakeStreamChunk
+    data class Answer(val text: String) : FakeStreamChunk
+    data class ToolCall(val toolName: String, val arguments: JsonObject) : FakeStreamChunk
+}
 
 /**
  * Deterministic configuration for [FakeBackendEngineFactory] and [FakeInferenceEngine].
@@ -19,6 +29,8 @@ import kotlin.concurrent.Volatile
 data class FakeInferenceConfig(
     val scriptedResponses: Map<String, List<String>> = emptyMap(),
     val promptMatcher: ((String) -> List<String>?)? = null,
+    val scriptedChunks: Map<String, List<FakeStreamChunk>> = emptyMap(),
+    val chunkMatcher: ((String) -> List<FakeStreamChunk>?)? = null,
     val defaultTokens: List<String> = listOf("Hello", " from", " CinchRT", "."),
     val ttftMs: Long = 10L,
     val perTokenDelayMs: Long = 5L,
@@ -65,6 +77,10 @@ class FakeBackendEngineFactory(
 
     fun scriptResponse(prompt: String, tokens: List<String>) {
         config = config.copy(scriptedResponses = config.scriptedResponses + (prompt to tokens))
+    }
+
+    fun scriptChunks(prompt: String, chunks: List<FakeStreamChunk>) {
+        config = config.copy(scriptedChunks = config.scriptedChunks + (prompt to chunks))
     }
 
     fun failBackend(
@@ -188,13 +204,26 @@ class FakeLoadedBackendEngine(
             }
 
             val fakeConfig = configProvider()
-            val rawTokens = fakeConfig.scriptedResponses[prompt]
-                ?: fakeConfig.promptMatcher?.invoke(prompt)
-                ?: fakeConfig.defaultTokens
-            val tokens = if (config.maxOutputTokens >= 0) {
-                rawTokens.take(config.maxOutputTokens)
-            } else {
-                rawTokens
+            val rawChunks = fakeConfig.scriptedChunks[prompt]
+                ?: fakeConfig.chunkMatcher?.invoke(prompt)
+                ?: (fakeConfig.scriptedResponses[prompt]
+                    ?: fakeConfig.promptMatcher?.invoke(prompt)
+                    ?: fakeConfig.defaultTokens).map { FakeStreamChunk.Answer(it) }
+
+            val chunks = buildList {
+                var answerCount = 0
+                for (chunk in rawChunks) {
+                    when (chunk) {
+                        is FakeStreamChunk.Thinking -> if (config.enableThinking) add(chunk)
+                        is FakeStreamChunk.Answer -> {
+                            if (config.maxOutputTokens < 0 || answerCount < config.maxOutputTokens) {
+                                add(chunk)
+                                answerCount += 1
+                            }
+                        }
+                        is FakeStreamChunk.ToolCall -> add(chunk)
+                    }
+                }
             }
 
             val oomAfterTokens = fakeConfig.oomOnGenerationAfterTokens
@@ -213,6 +242,9 @@ class FakeLoadedBackendEngine(
             val ttft = fakeConfig.ttftMs.coerceAtLeast(0L)
             val perTokenDelay = fakeConfig.perTokenDelayMs.coerceAtLeast(0L)
             var elapsedMs = 0L
+            var emittedSteps = 0
+            var emittedTokenCount = 0
+            val answerBuilder = StringBuilder()
 
             try {
                 if (oomAfterTokens != null && promptTriggersOom && oomAfterTokens <= 0) {
@@ -225,28 +257,47 @@ class FakeLoadedBackendEngine(
                     return@flow
                 }
 
-                for ((index, token) in tokens.withIndex()) {
-                    val stepDelay = if (index == 0) ttft else perTokenDelay
+                for (chunk in chunks) {
+                    val stepDelay = if (emittedSteps == 0) ttft else perTokenDelay
                     if (stepDelay > 0L) {
                         delay(stepDelay)
                     } else {
                         currentCoroutineContext().ensureActive()
                     }
                     elapsedMs += stepDelay
-                    emit(TokenStreamEvent.Token(text = token, elapsedMs = elapsedMs))
+                    emittedSteps += 1
 
-                    if (oomAfterTokens != null && promptTriggersOom && index + 1 >= oomAfterTokens) {
+                    when (chunk) {
+                        is FakeStreamChunk.Thinking -> {
+                            emit(TokenStreamEvent.ThinkingToken(text = chunk.text, elapsedMs = elapsedMs))
+                            emittedTokenCount += 1
+                        }
+                        is FakeStreamChunk.Answer -> {
+                            emit(TokenStreamEvent.Token(text = chunk.text, elapsedMs = elapsedMs))
+                            answerBuilder.append(chunk.text)
+                            emittedTokenCount += 1
+                        }
+                        is FakeStreamChunk.ToolCall -> {
+                            emit(TokenStreamEvent.ToolCallEvent(toolName = chunk.toolName, arguments = chunk.arguments))
+                        }
+                    }
+
+                    if (chunk !is FakeStreamChunk.ToolCall &&
+                        oomAfterTokens != null &&
+                        promptTriggersOom &&
+                        emittedTokenCount >= oomAfterTokens
+                    ) {
                         emit(
                             TokenStreamEvent.Failed(
                                 errorCode = "OUT_OF_MEMORY",
-                                message = "Simulated out-of-memory error after ${index + 1} tokens on $backend."
+                                message = "Simulated out-of-memory error after $emittedTokenCount tokens on $backend."
                             )
                         )
                         return@flow
                     }
                 }
 
-                if (tokens.isEmpty()) {
+                if (emittedSteps == 0) {
                     if (ttft > 0L) {
                         delay(ttft)
                     } else {
@@ -255,9 +306,9 @@ class FakeLoadedBackendEngine(
                     elapsedMs = ttft
                 }
 
-                val fullText = tokens.joinToString(separator = "")
+                val fullText = answerBuilder.toString()
                 val prefillTokens = fakeConfig.prefillTokensOverride ?: estimateTokenCount(prompt)
-                val decodeTokens = tokens.size
+                val decodeTokens = emittedTokenCount
                 val totalLatencyMs = elapsedMs.coerceAtLeast(1L)
                 val prefillTokensPerSec = if (ttft > 0L) {
                     prefillTokens * 1000.0 / ttft
@@ -338,6 +389,9 @@ class FakeInferenceEngine(
 
     fun scriptResponse(prompt: String, tokens: List<String>) =
         factory.scriptResponse(prompt, tokens)
+
+    fun scriptChunks(prompt: String, chunks: List<FakeStreamChunk>) =
+        factory.scriptChunks(prompt, chunks)
 
     fun failBackend(
         backend: HardwareBackend,

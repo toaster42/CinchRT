@@ -5,6 +5,7 @@ import com.cinchrt.shared.model.FallbackAttempt
 import com.cinchrt.shared.model.GenerationTelemetry
 import com.cinchrt.shared.model.HardwareBackend
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonObject
 
 data class EngineLoadRequest(
     val modelId: String,
@@ -18,11 +19,15 @@ data class EngineLoadRequest(
 data class GenerationConfig(
     val maxOutputTokens: Int = 512,
     val temperature: Float = 0.2f,
-    val topK: Int = 40
+    val topK: Int = 40,
+    val enableThinking: Boolean = true,
+    val thinkingTokenBudget: Int = 512
 )
 
 sealed interface TokenStreamEvent {
+    data class ThinkingToken(val text: String, val elapsedMs: Long) : TokenStreamEvent
     data class Token(val text: String, val elapsedMs: Long) : TokenStreamEvent
+    data class ToolCallEvent(val toolName: String, val arguments: JsonObject) : TokenStreamEvent
     data class Completed(val fullText: String, val telemetry: GenerationTelemetry) : TokenStreamEvent
     data class Failed(val errorCode: String, val message: String) : TokenStreamEvent
 }

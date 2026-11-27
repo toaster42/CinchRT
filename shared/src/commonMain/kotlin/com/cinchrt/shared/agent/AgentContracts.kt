@@ -1,0 +1,113 @@
+package com.cinchrt.shared.agent
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Human-in-the-loop (HITL) approval policy for agent tool invocations.
+ */
+@Serializable
+enum class HitlApprovalMode {
+    STRICT_ASK_ALL,
+    AUTO_READ_GATE_MUTATING,
+    SESSION_TRUST
+}
+
+/**
+ * Risk classification for tools exposed to the agent loop.
+ */
+@Serializable
+enum class ToolRiskTier {
+    READ_ONLY,
+    NETWORK_READ,
+    NETWORK_FETCH,
+    MUTATING_FILE,
+    SHELL_EXEC
+}
+
+/**
+ * Approval lifecycle state for a single tool call.
+ */
+@Serializable
+enum class ToolApprovalState {
+    PENDING,
+    AUTO_APPROVED,
+    APPROVED,
+    REJECTED,
+    CANCELLED
+}
+
+/**
+ * Execution lifecycle status for a single tool call trace.
+ */
+@Serializable
+enum class ToolCallStatus {
+    PENDING_APPROVAL,
+    RUNNING,
+    SUCCEEDED,
+    FAILED,
+    REJECTED,
+    CANCELLED
+}
+
+/**
+ * Dry-run or post-apply unified diff summary attached to `apply_patch` tool traces.
+ */
+@Serializable
+data class InlineDiffPreview(
+    val path: String,
+    val linesAdded: Int,
+    val linesRemoved: Int,
+    val hunksCount: Int,
+    val unifiedDiffText: String,
+    val dryRunError: String? = null
+)
+
+/**
+ * Ordered trace entry representing one tool invocation in an agentic assistant turn.
+ */
+@Serializable
+data class ToolCallTrace(
+    val id: String,
+    val stepIndex: Int,
+    val toolName: String,
+    val argumentsJson: String,
+    val riskTier: ToolRiskTier,
+    val approvalState: ToolApprovalState,
+    val status: ToolCallStatus,
+    val output: String = "",
+    val errorCode: String? = null,
+    val durationMs: Long = 0L,
+    val diffPreview: InlineDiffPreview? = null
+)
+
+/**
+ * Pure policy engine mapping tool names to risk tiers and determining HITL approval requirements.
+ */
+object HitlPolicy {
+    fun riskTierFor(toolName: String): ToolRiskTier = when (toolName) {
+        "list_files",
+        "read_file",
+        "search_files",
+        "git_status",
+        "git_diff" -> ToolRiskTier.READ_ONLY
+
+        "web_search" -> ToolRiskTier.NETWORK_READ
+        "fetch_url" -> ToolRiskTier.NETWORK_FETCH
+        "apply_patch" -> ToolRiskTier.MUTATING_FILE
+        "run_command" -> ToolRiskTier.SHELL_EXEC
+        else -> ToolRiskTier.SHELL_EXEC
+    }
+
+    fun requiresApproval(toolName: String, mode: HitlApprovalMode): Boolean = when (mode) {
+        HitlApprovalMode.STRICT_ASK_ALL -> true
+        HitlApprovalMode.AUTO_READ_GATE_MUTATING ->
+            riskTierFor(toolName) !in AUTO_APPROVED_TIERS
+
+        HitlApprovalMode.SESSION_TRUST -> false
+    }
+
+    private val AUTO_APPROVED_TIERS = setOf(
+        ToolRiskTier.READ_ONLY,
+        ToolRiskTier.NETWORK_READ
+    )
+}

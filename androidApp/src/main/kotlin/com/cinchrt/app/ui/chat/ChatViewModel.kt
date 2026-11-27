@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
 import com.cinchrt.app.storage.InstalledModelsRepository
+import com.cinchrt.app.web.WebSearchTokenStore
+import com.cinchrt.app.workspace.WorkspacesRepository
+import com.cinchrt.shared.agent.HitlApprovalMode
 import com.cinchrt.shared.chat.ChatSessionController
 import com.cinchrt.shared.chat.ChatTurn
 import com.cinchrt.shared.engine.EngineLoadRequest
@@ -15,6 +18,8 @@ import com.cinchrt.shared.model.HardwareBackend
 import com.cinchrt.shared.model.InstalledModelRecord
 import com.cinchrt.shared.model.ModelTier
 import com.cinchrt.shared.model.RamCompatibilityClassifier
+import com.cinchrt.shared.web.NetworkConnectivityProvider
+import com.cinchrt.shared.workspace.WorkspaceRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +28,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 
 sealed interface ChatBackendMode {
     data object Auto : ChatBackendMode
@@ -55,6 +63,14 @@ data class ChatScreenUiState(
     val errorMessage: String? = null,
     val deviceTotalRamMb: Long = 0L,
     val pendingHighRamModel: InstalledModelRecord? = null,
+    val agentModeEnabled: Boolean = false,
+    val hitlApprovalMode: HitlApprovalMode = HitlApprovalMode.AUTO_READ_GATE_MUTATING,
+    val pendingApprovalCallId: String? = null,
+    val activeWorkspaceName: String? = null,
+    val isOnline: Boolean = false,
+    val hasWebSearchApiKey: Boolean = false,
+    val maskedWebSearchApiKey: String? = null,
+    val statusMessage: String? = null,
 ) {
     val selectedModel: InstalledModelRecord?
         get() = installedModels.firstOrNull { it.id == selectedModelId }
@@ -67,6 +83,10 @@ private data class ChatLocalControlsState(
     val deviceTotalRamMb: Long = 0L,
     val pendingHighRamModel: InstalledModelRecord? = null,
     val localErrorMessage: String? = null,
+    val isOnline: Boolean = false,
+    val hasWebSearchApiKey: Boolean = false,
+    val maskedWebSearchApiKey: String? = null,
+    val statusMessage: String? = null,
 )
 
 class ChatViewModel(
@@ -75,12 +95,20 @@ class ChatViewModel(
     private val memoryMonitor: DeviceMemoryMonitor,
     private val ramClassifier: RamCompatibilityClassifier,
     private val cacheDir: File,
+    private val webSearchTokenStore: WebSearchTokenStore? = null,
+    private val connectivityProvider: NetworkConnectivityProvider? = null,
+    private val workspacesRepository: WorkspacesRepository? = null,
 ) : ViewModel() {
+
+    private val emptyWorkspaceFlow = MutableStateFlow<WorkspaceRecord?>(null)
 
     private val localControls = MutableStateFlow(
         ChatLocalControlsState(
             selectedModelId = installedModelsRepository.models.value.firstOrNull()?.id,
             deviceTotalRamMb = memoryMonitor.deviceTotalRamMb(),
+            isOnline = safeIsOnline(),
+            hasWebSearchApiKey = safeHasWebSearchApiKey(),
+            maskedWebSearchApiKey = safeMaskedWebSearchApiKey(),
         ),
     )
 
@@ -88,7 +116,8 @@ class ChatViewModel(
         localControls,
         installedModelsRepository.models,
         chatSessionController.uiState,
-    ) { controls, installed, session ->
+        workspacesRepository?.activeWorkspace ?: emptyWorkspaceFlow,
+    ) { controls, installed, session, activeWorkspace ->
         val effectiveSelectedId = when {
             controls.selectedModelId != null && installed.any { it.id == controls.selectedModelId } ->
                 controls.selectedModelId
@@ -113,6 +142,14 @@ class ChatViewModel(
             errorMessage = controls.localErrorMessage ?: session.errorMessage,
             deviceTotalRamMb = controls.deviceTotalRamMb,
             pendingHighRamModel = controls.pendingHighRamModel,
+            agentModeEnabled = session.agentModeEnabled,
+            hitlApprovalMode = session.hitlApprovalMode,
+            pendingApprovalCallId = session.pendingApprovalCallId,
+            activeWorkspaceName = activeWorkspace?.displayName,
+            isOnline = controls.isOnline,
+            hasWebSearchApiKey = controls.hasWebSearchApiKey,
+            maskedWebSearchApiKey = controls.maskedWebSearchApiKey,
+            statusMessage = controls.statusMessage,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -121,6 +158,10 @@ class ChatViewModel(
             installedModels = installedModelsRepository.models.value,
             selectedModelId = installedModelsRepository.models.value.firstOrNull()?.id,
             deviceTotalRamMb = localControls.value.deviceTotalRamMb,
+            activeWorkspaceName = workspacesRepository?.activeWorkspace?.value?.displayName,
+            isOnline = localControls.value.isOnline,
+            hasWebSearchApiKey = localControls.value.hasWebSearchApiKey,
+            maskedWebSearchApiKey = localControls.value.maskedWebSearchApiKey,
         ),
     )
 
@@ -160,6 +201,190 @@ class ChatViewModel(
         chatSessionController.updateGenerationConfig(
             current.copy(maxOutputTokens = maxOutputTokens.coerceIn(32, 4096)),
         )
+    }
+
+    fun updateEnableThinking(enabled: Boolean) {
+        val current = chatSessionController.uiState.value.generationConfig
+        chatSessionController.updateGenerationConfig(
+            current.copy(enableThinking = enabled),
+        )
+    }
+
+    fun updateThinkingTokenBudget(budget: Int) {
+        val current = chatSessionController.uiState.value.generationConfig
+        chatSessionController.updateGenerationConfig(
+            current.copy(thinkingTokenBudget = budget.coerceIn(0, 2048)),
+        )
+    }
+
+    fun setAgentMode(enabled: Boolean) {
+        chatSessionController.setAgentMode(enabled)
+        refreshConnectivity()
+    }
+
+    fun setHitlApprovalMode(mode: HitlApprovalMode) {
+        chatSessionController.setHitlApprovalMode(mode)
+    }
+
+    fun revokeSessionTrust() {
+        chatSessionController.setHitlApprovalMode(HitlApprovalMode.AUTO_READ_GATE_MUTATING)
+    }
+
+    fun approveToolCall(callId: String) {
+        chatSessionController.approveToolCall(callId)
+    }
+
+    fun rejectToolCall(callId: String) {
+        chatSessionController.rejectToolCall(callId)
+    }
+
+    fun refreshConnectivity() {
+        localControls.update { it.copy(isOnline = safeIsOnline()) }
+    }
+
+    fun saveWebSearchApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) {
+            clearWebSearchApiKey()
+            return
+        }
+        val store = webSearchTokenStore
+        if (store == null) {
+            localControls.update {
+                it.copy(
+                    statusMessage = null,
+                    localErrorMessage = "Web search key store is unavailable.",
+                )
+            }
+            return
+        }
+        runWebSearchKeyMutation(
+            store = store,
+            attemptedKey = trimmed,
+            validationFallback = "Invalid Brave Search API key format.",
+            storageFallback = "Unable to encrypt Brave Search API key in Android Keystore.",
+            successMessage = "Brave Search API key encrypted in Android Keystore.",
+        ) {
+            store.saveToken(trimmed)
+        }
+    }
+
+    fun clearWebSearchApiKey() {
+        val store = webSearchTokenStore
+        if (store == null) {
+            localControls.update {
+                it.copy(
+                    statusMessage = null,
+                    localErrorMessage = "Web search key store is unavailable.",
+                )
+            }
+            return
+        }
+        runWebSearchKeyMutation(
+            store = store,
+            attemptedKey = "",
+            validationFallback = "Unable to clear stored Brave Search API key.",
+            storageFallback = "Unable to clear stored Brave Search API key.",
+            successMessage = "Cleared stored Brave Search API key.",
+        ) {
+            store.clearToken()
+        }
+    }
+
+    private fun runWebSearchKeyMutation(
+        store: WebSearchTokenStore,
+        attemptedKey: String,
+        validationFallback: String,
+        storageFallback: String,
+        successMessage: String,
+        mutation: () -> Unit,
+    ) {
+        try {
+            mutation()
+            localControls.update {
+                it.copy(
+                    hasWebSearchApiKey = safeHasWebSearchApiKey(),
+                    maskedWebSearchApiKey = safeMaskedWebSearchApiKey(),
+                    statusMessage = successMessage,
+                    localErrorMessage = null,
+                )
+            }
+        } catch (e: Exception) {
+            when (e) {
+                is IllegalArgumentException -> recordWebSearchKeyError(store, e, attemptedKey, validationFallback)
+                is GeneralSecurityException,
+                is ProviderException,
+                is IllegalStateException,
+                is SecurityException,
+                is IOException -> recordWebSearchKeyError(store, e, attemptedKey, storageFallback)
+                else -> throw e
+            }
+        }
+    }
+
+    private fun recordWebSearchKeyError(
+        store: WebSearchTokenStore,
+        error: Throwable,
+        attemptedKey: String,
+        fallback: String,
+    ) {
+        val redactedError = sanitizeWebSearchKeyError(
+            store = store,
+            error = error,
+            attemptedKey = attemptedKey,
+            fallback = fallback,
+        )
+        localControls.update {
+            it.copy(
+                hasWebSearchApiKey = safeHasWebSearchApiKey(),
+                maskedWebSearchApiKey = safeMaskedWebSearchApiKey(),
+                statusMessage = null,
+                localErrorMessage = redactedError,
+            )
+        }
+    }
+
+    private fun sanitizeWebSearchKeyError(
+        store: WebSearchTokenStore,
+        error: Throwable,
+        attemptedKey: String,
+        fallback: String,
+    ): String {
+        val rawMessage = error.message?.takeIf { it.isNotBlank() } ?: return fallback
+        var sanitized = rawMessage
+        if (shouldRedactSegment(attemptedKey)) {
+            sanitized = sanitized.replace(attemptedKey, REDACTED_MARKER)
+        }
+        if (attemptedKey.isNotEmpty()) {
+            for (segment in attemptedKey.split(WHITESPACE_REGEX)) {
+                if (shouldRedactSegment(segment)) {
+                    sanitized = sanitized.replace(segment, REDACTED_MARKER)
+                }
+            }
+        }
+        return try {
+            store.redactSecrets(sanitized).ifBlank { fallback }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    private fun safeIsOnline(): Boolean = try {
+        connectivityProvider?.isOnline() ?: false
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun safeHasWebSearchApiKey(): Boolean = try {
+        webSearchTokenStore?.hasToken() ?: false
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun safeMaskedWebSearchApiKey(): String? = try {
+        maskKey(webSearchTokenStore?.getToken())
+    } catch (_: Exception) {
+        null
     }
 
     fun requestLoadSelectedModel() {
@@ -225,7 +450,7 @@ class ChatViewModel(
             return
         }
 
-        localControls.update { it.copy(composerText = "", localErrorMessage = null) }
+        localControls.update { it.copy(composerText = "", localErrorMessage = null, statusMessage = null) }
         chatSessionController.sendMessage(prompt)
     }
 
@@ -235,7 +460,7 @@ class ChatViewModel(
 
     fun clearMessages() {
         chatSessionController.clearMessages()
-        localControls.update { it.copy(localErrorMessage = null) }
+        localControls.update { it.copy(localErrorMessage = null, statusMessage = null) }
     }
 
     internal fun requiresHighRamConfirmation(
@@ -250,5 +475,23 @@ class ChatViewModel(
             tier = model.tier,
             deviceTotalRamMb = deviceTotalRamMb,
         )
+    }
+
+    private companion object {
+        const val REDACTED_MARKER = "[REDACTED]"
+        val WHITESPACE_REGEX = Regex("\\s+")
+
+        fun shouldRedactSegment(segment: String): Boolean =
+            segment.length >= 8 || (segment.length >= 4 && segment.any { !it.isLetterOrDigit() })
+
+        fun maskKey(key: String?): String? {
+            if (key.isNullOrBlank()) return null
+            val trimmed = key.trim()
+            return if (trimmed.length <= 8) {
+                "••••••••"
+            } else {
+                "${trimmed.take(3)}••••••${trimmed.takeLast(4)}"
+            }
+        }
     }
 }

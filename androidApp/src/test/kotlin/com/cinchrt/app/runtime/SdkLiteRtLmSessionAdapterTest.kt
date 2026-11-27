@@ -6,11 +6,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,7 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class SdkLiteRtLmSessionAdapterTest {
 
     private class FakeConversationHandle(
-        private val streamAction: suspend (kotlinx.coroutines.flow.FlowCollector<String>) -> Unit,
+        private val streamAction: suspend (FlowCollector<LiteRtLmStreamChunk>) -> Unit,
         private val benchmarkLookup: () -> LiteRtLmBenchmarkSnapshot? = { null },
         private val onCancelHook: () -> Unit = {},
         private val onCloseHook: () -> Unit = {}
@@ -35,7 +38,7 @@ class SdkLiteRtLmSessionAdapterTest {
         val cancelAfterClose = AtomicBoolean(false)
         val concurrentJniDetected = AtomicBoolean(false)
 
-        override fun sendMessageStream(prompt: String): Flow<String> = flow {
+        override fun sendMessageChunks(prompt: String): Flow<LiteRtLmStreamChunk> = flow {
             streamAction(this)
         }
 
@@ -87,10 +90,13 @@ class SdkLiteRtLmSessionAdapterTest {
     ) : LiteRtLmEngineHandle {
 
         val createdHandles = mutableListOf<LiteRtLmConversationHandle>()
+        val capturedConfigs = mutableListOf<GenerationConfig>()
         val closed = AtomicBoolean(false)
 
-        override fun createConversation(config: GenerationConfig): LiteRtLmConversationHandle =
-            conversationFactory().also { createdHandles += it }
+        override fun createConversation(config: GenerationConfig): LiteRtLmConversationHandle {
+            capturedConfigs += config
+            return conversationFactory().also { createdHandles += it }
+        }
 
         override fun close() {
             closed.set(true)
@@ -111,15 +117,15 @@ class SdkLiteRtLmSessionAdapterTest {
         val engineHandle = FakeEngineHandle {
             when (turnIndex.getAndIncrement()) {
                 0 -> FakeConversationHandle(
-                    streamAction = { collector -> collector.emit("ok") },
+                    streamAction = { collector -> collector.emit(LiteRtLmStreamChunk.Text("ok")) },
                     benchmarkLookup = { expectedSnapshot }
                 )
                 1 -> FakeConversationHandle(
-                    streamAction = { collector -> collector.emit("turn2") },
+                    streamAction = { collector -> collector.emit(LiteRtLmStreamChunk.Text("turn2")) },
                     benchmarkLookup = { throw IllegalStateException("Benchmark unavailable") }
                 )
                 2 -> FakeConversationHandle(
-                    streamAction = { collector -> collector.emit("turn3") },
+                    streamAction = { collector -> collector.emit(LiteRtLmStreamChunk.Text("turn3")) },
                     benchmarkLookup = { expectedSnapshot }
                 )
                 else -> FakeConversationHandle(
@@ -155,7 +161,8 @@ class SdkLiteRtLmSessionAdapterTest {
             val engineHandle = FakeEngineHandle {
                 handle = FakeConversationHandle(
                     streamAction = { collector ->
-                        collector.emit("chunk")
+                        collector.emit(LiteRtLmStreamChunk.Thought("thinking..."))
+                        collector.emit(LiteRtLmStreamChunk.Text("chunk"))
                         streamStarted.complete(Unit)
                         awaitCancellation()
                     },
@@ -168,7 +175,7 @@ class SdkLiteRtLmSessionAdapterTest {
             val adapter = SdkLiteRtLmSessionAdapter(engineHandle)
             val streamJob = launch(Dispatchers.IO) {
                 runCatching {
-                    adapter.streamResponse("prompt", GenerationConfig()).collect { }
+                    adapter.streamChunks("prompt", GenerationConfig()).collect { }
                 }
             }
             streamStarted.await()
@@ -194,13 +201,78 @@ class SdkLiteRtLmSessionAdapterTest {
     @Test
     fun streamResponseAfterCloseThrowsEngineClosedWithoutCreatingConversation() = runTest {
         val engineHandle = FakeEngineHandle {
-            FakeConversationHandle(streamAction = { collector -> collector.emit("unused") })
+            FakeConversationHandle(streamAction = { collector -> collector.emit(LiteRtLmStreamChunk.Text("unused")) })
         }
         val adapter = SdkLiteRtLmSessionAdapter(engineHandle)
         adapter.close()
 
         val error = runCatching {
             adapter.streamResponse("hello", GenerationConfig()).toList()
+        }.exceptionOrNull() as? EngineException
+
+        assertEquals("ENGINE_CLOSED", error?.errorCode)
+        assertTrue(engineHandle.createdHandles.isEmpty())
+    }
+
+    @Test
+    fun streamChunksEmitsThoughtTextAndToolCallAndFiltersEmptyChunks() = runTest {
+        val toolCall = LiteRtLmToolCallDto(
+            name = "read_file",
+            arguments = buildJsonObject { put("path", JsonPrimitive("src/Main.kt")) }
+        )
+        val expectedSnapshot = LiteRtLmBenchmarkSnapshot(
+            timeToFirstTokenMs = 18L,
+            prefillTokens = 14,
+            prefillTokensPerSec = 500.0,
+            decodeTokens = 4,
+            decodeTokensPerSec = 80.0
+        )
+        val engineHandle = FakeEngineHandle {
+            FakeConversationHandle(
+                streamAction = { collector ->
+                    collector.emit(LiteRtLmStreamChunk.Thought(""))
+                    collector.emit(LiteRtLmStreamChunk.Thought("Inspecting Main.kt"))
+                    collector.emit(LiteRtLmStreamChunk.Text(""))
+                    collector.emit(LiteRtLmStreamChunk.ToolCall(toolCall))
+                    collector.emit(LiteRtLmStreamChunk.Text("Reading file..."))
+                },
+                benchmarkLookup = { expectedSnapshot }
+            )
+        }
+
+        val adapter = SdkLiteRtLmSessionAdapter(engineHandle)
+        val config = GenerationConfig(
+            maxOutputTokens = 256,
+            temperature = 0.1f,
+            topK = 20,
+            enableThinking = true,
+            thinkingTokenBudget = 1024
+        )
+
+        val emitted = adapter.streamChunks("check Main.kt", config).toList()
+
+        assertEquals(
+            listOf(
+                LiteRtLmStreamChunk.Thought("Inspecting Main.kt"),
+                LiteRtLmStreamChunk.ToolCall(toolCall),
+                LiteRtLmStreamChunk.Text("Reading file...")
+            ),
+            emitted
+        )
+        assertEquals(listOf(config), engineHandle.capturedConfigs)
+        assertEquals(expectedSnapshot, adapter.lastBenchmarkSnapshot())
+    }
+
+    @Test
+    fun streamChunksAfterCloseThrowsEngineClosedWithoutCreatingConversation() = runTest {
+        val engineHandle = FakeEngineHandle {
+            FakeConversationHandle(streamAction = { collector -> collector.emit(LiteRtLmStreamChunk.Text("unused")) })
+        }
+        val adapter = SdkLiteRtLmSessionAdapter(engineHandle)
+        adapter.close()
+
+        val error = runCatching {
+            adapter.streamChunks("hello", GenerationConfig()).toList()
         }.exceptionOrNull() as? EngineException
 
         assertEquals("ENGINE_CLOSED", error?.errorCode)
