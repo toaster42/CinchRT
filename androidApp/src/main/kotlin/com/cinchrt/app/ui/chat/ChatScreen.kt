@@ -1,6 +1,10 @@
 package com.cinchrt.app.ui.chat
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,12 +18,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ClearAll
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Stop
@@ -47,13 +55,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +77,8 @@ import com.cinchrt.shared.chat.ChatTurn
 import com.cinchrt.shared.model.FallbackAttempt
 import com.cinchrt.shared.model.GenerationTelemetry
 import com.cinchrt.shared.model.HardwareBackend
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -424,34 +439,57 @@ private fun ChatConversationPane(
             }
         }
 
-        LazyColumn(
+        val listState = rememberLazyListState()
+        val coroutineScope = rememberCoroutineScope()
+        val hasOutputBelow by remember { derivedStateOf { listState.canScrollForward } }
+
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .testTag("chat_messages_list"),
-            contentPadding = PaddingValues(vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .fillMaxWidth(),
         ) {
-            if (uiState.messages.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        ),
-                    ) {
-                        Text(
-                            text = "Select and load an installed .litertlm model, then ask a coding question offline.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
-                        )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("chat_messages_list"),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (uiState.messages.isEmpty()) {
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            ),
+                        ) {
+                            Text(
+                                text = "Select and load an installed .litertlm model, then ask a coding question offline.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.messages, key = { it.id }) { turn ->
+                        ChatTurnBubble(turn = turn)
                     }
                 }
-            } else {
-                items(uiState.messages, key = { it.id }) { turn ->
-                    ChatTurnBubble(turn = turn)
-                }
+            }
+
+            if (uiState.isGenerating && hasOutputBelow) {
+                StreamingBelowIndicator(
+                    onClick = {
+                        coroutineScope.launch {
+                            scrollListToBottom(listState)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp),
+                )
             }
         }
 
@@ -575,8 +613,38 @@ private fun LiveTelemetryBanner(
     }
 }
 
+private suspend fun scrollListToBottom(listState: LazyListState) {
+    val lastIndex = listState.layoutInfo.totalItemsCount - 1
+    if (lastIndex < 0) return
+
+    listState.animateScrollToItem(lastIndex)
+    // A tall single assistant turn can remain taller than the viewport after aligning its top
+    // edge; advance by remaining bottom overflow without using Int.MAX_VALUE offsets.
+    var iterations = 0
+    while (listState.canScrollForward && iterations < 16) {
+        val layoutInfo = listState.layoutInfo
+        val currentLastIndex = layoutInfo.totalItemsCount - 1
+        if (currentLastIndex < 0) break
+        val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull() ?: break
+        if (lastVisible.index < currentLastIndex) {
+            listState.animateScrollToItem(currentLastIndex)
+        } else {
+            val remaining = (lastVisible.offset + lastVisible.size + layoutInfo.afterContentPadding) -
+                layoutInfo.viewportEndOffset
+            val delta = if (remaining > 0) remaining.toFloat() else layoutInfo.viewportSize.height.toFloat()
+            if (delta <= 0f) break
+            val consumed = listState.animateScrollBy(delta)
+            if (consumed <= 0.5f) break
+        }
+        iterations += 1
+    }
+}
+
 @Composable
-private fun ChatTurnBubble(turn: ChatTurn) {
+private fun ChatTurnBubble(
+    turn: ChatTurn,
+    onCopyMessage: ((String) -> Unit)? = null,
+) {
     val isUser = turn.role == ChatRole.USER
     val containerColor = if (isUser) {
         MaterialTheme.colorScheme.primaryContainer
@@ -587,6 +655,16 @@ private fun ChatTurnBubble(turn: ChatTurn) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
+    }
+    val context = LocalContext.current
+    var copied by remember(turn.id) { mutableStateOf(false) }
+    var copyCount by remember(turn.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(copyCount) {
+        if (copyCount > 0) {
+            delay(2000L)
+            copied = false
+        }
     }
 
     Card(
@@ -600,6 +678,7 @@ private fun ChatTurnBubble(turn: ChatTurn) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = if (isUser) "You" else "Assistant",
@@ -607,25 +686,73 @@ private fun ChatTurnBubble(turn: ChatTurn) {
                     fontWeight = FontWeight.Bold,
                     color = contentColor,
                 )
-                if (turn.isStreaming) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (turn.isStreaming) {
+                        Text(
+                            text = "Streaming…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else if (turn.wasCancelled) {
+                        Text(
+                            text = "Stopped",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    if (!isUser && turn.text.isNotEmpty()) {
+                        if (copied) {
+                            Text(
+                                text = "Copied",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("chat_copied_indicator_${turn.id}"),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                context.getSystemService(ClipboardManager::class.java)
+                                    ?.setPrimaryClip(ClipData.newPlainText("Assistant message", turn.text))
+                                onCopyMessage?.invoke(turn.text)
+                                copied = true
+                                copyCount += 1
+                            },
+                            modifier = Modifier.testTag("chat_copy_message_${turn.id}"),
+                        ) {
+                            Icon(
+                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = if (copied) "Copied" else "Copy message",
+                                tint = if (copied) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            when {
+                isUser -> {
                     Text(
-                        text = "Streaming…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = turn.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor,
                     )
-                } else if (turn.wasCancelled) {
-                    Text(
-                        text = "Stopped",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
+                }
+                turn.isStreaming && turn.text.isEmpty() -> {
+                    TypingIndicator()
+                }
+                turn.text.isNotEmpty() -> {
+                    MarkdownMessageContent(
+                        markdown = turn.text,
+                        textColor = contentColor,
                     )
                 }
             }
-            Text(
-                text = turn.text.ifEmpty { if (turn.isStreaming) "…" else "" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = contentColor,
-            )
             turn.telemetry?.let { t ->
                 Text(
                     text = "${t.activeBackend.name} • TTFT ${t.ttftMs} ms • ${"%.1f".format(t.decodeTokensPerSec)} tok/s • ${t.peakMemoryMb} MB",

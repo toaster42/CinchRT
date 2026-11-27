@@ -14,7 +14,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -60,8 +62,24 @@ data class ChatUiState(
 class ChatSessionController(
     private val engine: InferenceEngine,
     private val scope: CoroutineScope,
-    private val clockMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+    private val clockMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val tokenBatchIntervalMs: Long = DEFAULT_TOKEN_BATCH_INTERVAL_MS
 ) {
+    companion object {
+        const val DEFAULT_TOKEN_BATCH_INTERVAL_MS: Long = 50L
+    }
+
+    private class ActiveStreamState(val turnId: String) {
+        @Volatile
+        var latestText: String = ""
+
+        @Volatile
+        var terminalHandled: Boolean = false
+
+        @Volatile
+        var flushJob: Job? = null
+    }
+
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
@@ -69,7 +87,7 @@ class ChatSessionController(
     private var activeGenerationJob: Job? = null
 
     @Volatile
-    private var activeAssistantTurnId: String? = null
+    private var activeStreamState: ActiveStreamState? = null
 
     @Volatile
     private var turnSequence: Long = 0L
@@ -169,14 +187,23 @@ class ChatSessionController(
             )
         }
 
-        activeAssistantTurnId = assistantTurnId
+        val streamState = ActiveStreamState(assistantTurnId)
+        activeStreamState = streamState
         val launchedJob = scope.launch(start = CoroutineStart.LAZY) {
             val currentJob = currentCoroutineContext()[Job]
             val buffer = StringBuilder()
+            val flushSignals = if (tokenBatchIntervalMs > 0L) Channel<Unit>(Channel.CONFLATED) else null
+            var flushJob: Job? = null
+            var firstTokenFlushed = false
             var streamedTokenCount = 0
             var firstTokenElapsedMs: Long? = null
             var lastTokenElapsedMs = 0L
-            var terminalHandled = false
+
+            fun stopFlushTimer() {
+                streamState.terminalHandled = true
+                flushSignals?.close()
+                flushJob?.cancel()
+            }
 
             try {
                 engine.generateStream(trimmedPrompt, config).collect { event ->
@@ -189,18 +216,49 @@ class ChatSessionController(
                             lastTokenElapsedMs = event.elapsedMs
                             buffer.append(event.text)
                             val partialText = buffer.toString()
-                            updateTurn(assistantTurnId) { turn ->
-                                turn.copy(text = partialText, isStreaming = true)
+                            streamState.latestText = partialText
+
+                            if (!firstTokenFlushed || flushSignals == null) {
+                                firstTokenFlushed = true
+                                updateTurn(assistantTurnId) { turn ->
+                                    if (turn.isStreaming) {
+                                        turn.copy(text = partialText, isStreaming = true)
+                                    } else {
+                                        turn
+                                    }
+                                }
+                            } else {
+                                flushSignals.trySend(Unit)
+                                if (flushJob == null) {
+                                    flushJob = launch {
+                                        for (ignored in flushSignals) {
+                                            delay(tokenBatchIntervalMs)
+                                            flushSignals.tryReceive()
+                                            if (!streamState.terminalHandled && activeGenerationJob === currentJob) {
+                                                val textToFlush = streamState.latestText
+                                                updateTurn(assistantTurnId) { turn ->
+                                                    if (turn.isStreaming && textToFlush.length > turn.text.length) {
+                                                        turn.copy(text = textToFlush, isStreaming = true)
+                                                    } else {
+                                                        turn
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    streamState.flushJob = flushJob
+                                }
                             }
                         }
 
                         is TokenStreamEvent.Completed -> {
-                            terminalHandled = true
+                            stopFlushTimer()
                             val finalText = if (event.fullText.isNotEmpty()) {
                                 event.fullText
                             } else {
                                 buffer.toString()
                             }
+                            streamState.latestText = finalText
                             val resolvedTelemetry = reconcileTelemetry(
                                 reported = event.telemetry,
                                 streamedTokens = streamedTokenCount,
@@ -227,7 +285,7 @@ class ChatSessionController(
                         }
 
                         is TokenStreamEvent.Failed -> {
-                            terminalHandled = true
+                            stopFlushTimer()
                             val partialText = buffer.toString()
                             updateTurn(assistantTurnId) { turn ->
                                 turn.copy(
@@ -246,7 +304,8 @@ class ChatSessionController(
                     }
                 }
 
-                if (!terminalHandled) {
+                if (!streamState.terminalHandled) {
+                    stopFlushTimer()
                     val partialText = buffer.toString()
                     updateTurn(assistantTurnId) { turn ->
                         turn.copy(text = partialText, isStreaming = false)
@@ -254,11 +313,17 @@ class ChatSessionController(
                     _uiState.update { it.copy(isGenerating = false) }
                 }
             } catch (cancelled: CancellationException) {
+                stopFlushTimer()
                 val partialText = buffer.toString()
                 withContext(NonCancellable) {
                     updateTurn(assistantTurnId) { turn ->
+                        val resolvedText = if (partialText.length > turn.text.length) {
+                            partialText
+                        } else {
+                            turn.text
+                        }
                         turn.copy(
-                            text = partialText.ifEmpty { turn.text },
+                            text = resolvedText,
                             isStreaming = false,
                             wasCancelled = true
                         )
@@ -269,6 +334,7 @@ class ChatSessionController(
                 }
                 throw cancelled
             } catch (error: Throwable) {
+                stopFlushTimer()
                 val partialText = buffer.toString()
                 updateTurn(assistantTurnId) { turn ->
                     turn.copy(
@@ -284,9 +350,12 @@ class ChatSessionController(
                     )
                 }
             } finally {
+                stopFlushTimer()
                 if (activeGenerationJob === currentJob) {
                     activeGenerationJob = null
-                    activeAssistantTurnId = null
+                }
+                if (activeStreamState === streamState) {
+                    activeStreamState = null
                 }
             }
         }
@@ -296,21 +365,35 @@ class ChatSessionController(
     }
 
     /**
-     * Cancels the active generation [Job], preserves any already-streamed tokens on the active
+     * Cancels the active generation [Job], synchronously flushes any buffered tokens on the active
      * assistant turn with `wasCancelled = true`, and resets `isGenerating = false`.
      */
     fun stopGeneration() {
         val jobToCancel = activeGenerationJob
-        val targetTurnId = activeAssistantTurnId
+        val streamToStop = activeStreamState
         activeGenerationJob = null
-        activeAssistantTurnId = null
+        activeStreamState = null
 
+        streamToStop?.terminalHandled = true
+        streamToStop?.flushJob?.cancel(CancellationException("Generation stopped by user"))
         jobToCancel?.cancel(CancellationException("Generation stopped by user"))
+
+        val targetTurnId = streamToStop?.turnId
+        val bufferedSnapshot = streamToStop?.latestText.orEmpty()
 
         _uiState.update { state ->
             val updatedMessages = state.messages.map { turn ->
                 if ((targetTurnId != null && turn.id == targetTurnId) || turn.isStreaming) {
-                    turn.copy(isStreaming = false, wasCancelled = true)
+                    val resolvedText = if (bufferedSnapshot.length > turn.text.length) {
+                        bufferedSnapshot
+                    } else {
+                        turn.text
+                    }
+                    turn.copy(
+                        text = resolvedText,
+                        isStreaming = false,
+                        wasCancelled = true
+                    )
                 } else {
                     turn
                 }

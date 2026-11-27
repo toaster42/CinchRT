@@ -4,9 +4,18 @@ import com.cinchrt.shared.engine.EngineLoadRequest
 import com.cinchrt.shared.engine.FakeInferenceConfig
 import com.cinchrt.shared.engine.FakeInferenceEngine
 import com.cinchrt.shared.engine.GenerationConfig
+import com.cinchrt.shared.engine.InferenceEngine
+import com.cinchrt.shared.engine.TokenStreamEvent
 import com.cinchrt.shared.model.BackendPolicy
+import com.cinchrt.shared.model.FallbackAttempt
+import com.cinchrt.shared.model.GenerationTelemetry
 import com.cinchrt.shared.model.HardwareBackend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -77,7 +86,12 @@ class ChatSessionControllerTest {
         engine.failBackend(HardwareBackend.NPU, "NPU_UNSUPPORTED", "No NPU")
 
         var clock = 10_000L
-        val controller = ChatSessionController(engine = engine, scope = this, clockMs = { clock++ })
+        val controller = ChatSessionController(
+            engine = engine,
+            scope = this,
+            clockMs = { clock++ },
+            tokenBatchIntervalMs = 0L
+        )
         assertTrue(controller.loadModel(loadRequest()).isSuccess)
 
         val job = controller.sendMessage("Explain binary search")
@@ -137,7 +151,12 @@ class ChatSessionControllerTest {
                 perTokenDelayMs = 20L
             )
         )
-        val controller = ChatSessionController(engine = engine, scope = this, clockMs = { 5000L })
+        val controller = ChatSessionController(
+            engine = engine,
+            scope = this,
+            clockMs = { 5000L },
+            tokenBatchIntervalMs = 0L
+        )
         assertTrue(controller.loadModel(loadRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
 
         controller.sendMessage("Generate long function")
@@ -220,5 +239,204 @@ class ChatSessionControllerTest {
         assertNull(controller.uiState.value.latestTelemetry)
         assertNull(controller.uiState.value.errorMessage)
         assertFalse(controller.uiState.value.isGenerating)
+    }
+
+    @Test
+    fun firstTokenFlushesImmediatelyAndRapidBurstIsBatched() = runTest {
+        assertEquals(50L, ChatSessionController.DEFAULT_TOKEN_BATCH_INTERVAL_MS)
+
+        val burstTokens = (1..12).map { index -> "tok$index " }
+        val engine = FakeInferenceEngine(
+            FakeInferenceConfig(
+                scriptedResponses = mapOf("burst prompt" to burstTokens),
+                ttftMs = 10L,
+                perTokenDelayMs = 5L,
+                prefillTokensOverride = 8
+            )
+        )
+        val controller = ChatSessionController(engine = engine, scope = this, clockMs = { 5000L })
+        assertTrue(controller.loadModel(loadRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
+
+        val observedAssistantTexts = mutableListOf<String>()
+        val collectorJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            controller.uiState.collect { state ->
+                val lastTurn = state.messages.lastOrNull()
+                if (lastTurn?.role == ChatRole.ASSISTANT) {
+                    observedAssistantTexts.add(lastTurn.text)
+                }
+            }
+        }
+
+        controller.sendMessage("burst prompt")
+
+        // First token arrives at 10ms and must flush immediately without waiting for the 50ms window
+        advanceTimeBy(10L)
+        runCurrent()
+        assertEquals("tok1 ", controller.uiState.value.messages.last().text)
+        assertTrue(controller.uiState.value.messages.last().isStreaming)
+
+        advanceUntilIdle()
+        collectorJob.cancel()
+
+        val finalState = controller.uiState.value
+        assertFalse(finalState.isGenerating)
+        val assistantTurn = finalState.messages.last()
+        assertEquals(burstTokens.joinToString(""), assistantTurn.text)
+        assertFalse(assistantTurn.isStreaming)
+        assertFalse(assistantTurn.wasCancelled)
+
+        val telemetry = assertNotNull(assistantTurn.telemetry)
+        assertEquals(10L, telemetry.ttftMs)
+        assertEquals(12, telemetry.decodeTokens)
+        assertTrue(telemetry.decodeTokensPerSec > 0.0)
+
+        // Initial empty turn + first token + ~1 batch flush + Completed << 13 unbatched updates
+        val nonEmptyEmissions = observedAssistantTexts.filter { it.isNotEmpty() }
+        assertEquals("tok1 ", nonEmptyEmissions.first())
+        assertTrue(
+            nonEmptyEmissions.size < burstTokens.size,
+            "Expected batched emissions (< ${burstTokens.size}), got ${nonEmptyEmissions.size}: $nonEmptyEmissions"
+        )
+    }
+
+    @Test
+    fun bufferedTokensFlushAfterBatchIntervalDuringStreamPause() = runTest {
+        val pausedEngine = object : InferenceEngine {
+            override val activeBackend: HardwareBackend = HardwareBackend.GPU
+            override val fallbackHistory: List<FallbackAttempt> = emptyList()
+
+            override suspend fun load(request: EngineLoadRequest): Result<HardwareBackend> =
+                Result.success(HardwareBackend.GPU)
+
+            override fun generateStream(prompt: String, config: GenerationConfig): Flow<TokenStreamEvent> = flow {
+                delay(10L)
+                emit(TokenStreamEvent.Token(text = "Hello", elapsedMs = 10L))
+                delay(10L)
+                emit(TokenStreamEvent.Token(text = " world", elapsedMs = 20L))
+                delay(200L)
+                emit(TokenStreamEvent.Token(text = "!", elapsedMs = 220L))
+                emit(
+                    TokenStreamEvent.Completed(
+                        fullText = "Hello world!",
+                        telemetry = GenerationTelemetry(
+                            activeBackend = HardwareBackend.GPU,
+                            fallbackHistory = emptyList(),
+                            ttftMs = 10L,
+                            prefillTokens = 2,
+                            prefillTokensPerSec = 200.0,
+                            decodeTokens = 3,
+                            decodeTokensPerSec = 14.2,
+                            totalLatencyMs = 220L,
+                            peakMemoryMb = 1024L
+                        )
+                    )
+                )
+            }
+
+            override suspend fun unload() = Unit
+        }
+
+        // Fixed clockMs verifies batch flush relies on coroutine delay rather than wall-clock diffs
+        val controller = ChatSessionController(engine = pausedEngine, scope = this, clockMs = { 5000L })
+        assertTrue(controller.loadModel(loadRequest()).isSuccess)
+
+        controller.sendMessage("pause test")
+
+        // 10ms: Token 0 flushes immediately
+        advanceTimeBy(10L)
+        runCurrent()
+        assertEquals("Hello", controller.uiState.value.messages.last().text)
+
+        // 25ms: Token 1 emitted at 20ms, still inside 50ms batch window (until 70ms)
+        advanceTimeBy(15L)
+        runCurrent()
+        assertEquals("Hello", controller.uiState.value.messages.last().text)
+        assertTrue(controller.uiState.value.messages.last().isStreaming)
+
+        // 75ms: 50ms batch timer has elapsed during the 200ms pause; Token 1 is flushed automatically
+        advanceTimeBy(50L)
+        runCurrent()
+        assertEquals("Hello world", controller.uiState.value.messages.last().text)
+        assertTrue(controller.uiState.value.messages.last().isStreaming)
+
+        advanceUntilIdle()
+        val finalState = controller.uiState.value
+        assertFalse(finalState.isGenerating)
+        assertEquals("Hello world!", finalState.messages.last().text)
+        assertFalse(finalState.messages.last().isStreaming)
+    }
+
+    @Test
+    fun stopGenerationSynchronouslyFlushesBufferedTokensWithZeroDrop() = runTest {
+        val engine = FakeInferenceEngine(
+            FakeInferenceConfig(
+                scriptedResponses = mapOf("stop mid batch" to listOf("alpha", " beta", " gamma", " delta")),
+                ttftMs = 10L,
+                perTokenDelayMs = 10L
+            )
+        )
+        val controller = ChatSessionController(engine = engine, scope = this, clockMs = { 5000L })
+        assertTrue(controller.loadModel(loadRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
+
+        controller.sendMessage("stop mid batch")
+
+        // Token 0 at 10ms (flushed), Token 1 at 20ms (buffered inside 50ms batch window)
+        advanceTimeBy(25L)
+        runCurrent()
+        assertEquals("alpha", controller.uiState.value.messages.last().text)
+        assertTrue(controller.uiState.value.isGenerating)
+
+        // Stop mid-batch and verify immediate synchronous flush BEFORE advanceUntilIdle()
+        controller.stopGeneration()
+
+        val immediateState = controller.uiState.value
+        assertFalse(immediateState.isGenerating)
+        val stoppedTurn = immediateState.messages.last()
+        assertEquals("alpha beta", stoppedTurn.text)
+        assertFalse(stoppedTurn.isStreaming)
+        assertTrue(stoppedTurn.wasCancelled)
+
+        advanceUntilIdle()
+        val settledState = controller.uiState.value
+        assertFalse(settledState.isGenerating)
+        assertEquals("alpha beta", settledState.messages.last().text)
+        assertFalse(settledState.messages.last().isStreaming)
+        assertTrue(settledState.messages.last().wasCancelled)
+        assertEquals(1, engine.factory.createdEngines.single().cancelledStreams)
+    }
+
+    @Test
+    fun failureFlushesBufferedTokensBeforeRecordingError() = runTest {
+        val engine = FakeInferenceEngine(
+            FakeInferenceConfig(
+                scriptedResponses = mapOf("oom mid batch" to listOf("one", " two", " three", " four")),
+                ttftMs = 10L,
+                perTokenDelayMs = 10L,
+                oomOnGenerationAfterTokens = 3
+            )
+        )
+        val controller = ChatSessionController(engine = engine, scope = this, clockMs = { 1000L })
+        assertTrue(controller.loadModel(loadRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU))).isSuccess)
+
+        controller.sendMessage("oom mid batch")
+
+        // At 25ms, Token 0 ("one") flushed and Token 1 (" two") is buffered
+        advanceTimeBy(25L)
+        runCurrent()
+        assertEquals("one", controller.uiState.value.messages.last().text)
+
+        // At 30ms, Token 2 (" three") + OOM Failed arrive before the 50ms batch window expires
+        advanceUntilIdle()
+
+        val state = controller.uiState.value
+        assertFalse(state.isGenerating)
+        assertNotNull(state.errorMessage)
+        assertTrue(state.errorMessage!!.contains("out-of-memory", ignoreCase = true))
+
+        val assistantTurn = state.messages.last()
+        assertEquals("one two three", assistantTurn.text)
+        assertFalse(assistantTurn.isStreaming)
+        assertFalse(assistantTurn.wasCancelled)
+        assertNull(assistantTurn.telemetry)
     }
 }

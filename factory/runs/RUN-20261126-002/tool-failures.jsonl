@@ -1,0 +1,6 @@
+{"timestampUtc":"2026-11-27T03:57:41Z","conversationId":"42972c09-ed80-494e-bd80-940e33505c16","stepIdx":9,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T04:04:01Z","conversationId":"d74e68ff-4221-4937-aa0f-1d42b6d68b8a","stepIdx":13,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T04:11:26Z","conversationId":"55857946-2724-4b36-84cb-adb1d063245a","stepIdx":23,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T04:11:29Z","conversationId":"cc6ffb80-0c6b-4692-8443-a3f4001a36aa","stepIdx":17,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T04:38:48Z","conversationId":"08e878c8-223d-4409-9d2e-2e048fda95b0","stepIdx":101,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-11-27T04:41:00Z","conversationId":"c29ffae1-4dfc-4945-983f-58436da64b15","stepIdx":15,"tool":"write_file","error":"ArtifactMetadata was provided but c:\\Users\\micha\\Documents\\Projects\\CinchRT\\factory\\runs\\RUN-20261126-002\\release-packet.md is not a valid artifact path; artifacts must be in C:\\Users\\micha\\.gemini\\antigravity\\brain\\c29ffae1-4dfc-4945-983f-58436da64b15/"}

@@ -1,0 +1,83 @@
+{
+  "runId": "RUN-20261126-002",
+  "specPath": "factory/specs/SPEC-002-phase1-5-streaming-markdown-chat-ux.md",
+  "verifiedAtUtc": "2026-11-27T04:40:15Z",
+  "environment": {
+    "jdk": "17",
+    "gradle": "9.3.1",
+    "androidCompileSdk": "36.1",
+    "gradleFlags": "--no-daemon --offline (with GRADLE_USER_HOME, GRADLE_RO_DEP_CACHE, ANDROID_USER_HOME, and Robolectric SDK 34 offline dependency dir)",
+    "apkOutput": "androidApp/build/outputs/apk/debug/androidApp-debug.apk (71765404 bytes)"
+  },
+  "testTotals": {
+    "sharedJvmTests": { "total": 54, "passed": 54, "failed": 0, "skipped": 0 },
+    "androidDebugUnitTests": { "total": 77, "passed": 77, "failed": 0, "skipped": 0 },
+    "combined": { "total": 131, "passed": 131, "failed": 0, "skipped": 0 }
+  },
+  "commands": [
+    {
+      "name": "dependency_diff",
+      "command": "git diff -- gradle/libs.versions.toml shared/build.gradle.kts androidApp/build.gradle.kts",
+      "exitCode": 0
+    },
+    {
+      "name": "typecheck",
+      "command": "gradle.bat :shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "build",
+      "command": "gradle.bat :androidApp:assembleDebug --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "lint",
+      "command": "gradle.bat :androidApp:lintDebug --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "test",
+      "command": "gradle.bat :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun --no-daemon --offline",
+      "exitCode": 0
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "git diff -- gradle/libs.versions.toml shared/build.gradle.kts androidApp/build.gradle.kts is empty (zero new dependencies); typecheck (:shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin), build (:androidApp:assembleDebug -> androidApp/build/outputs/apk/debug/androidApp-debug.apk), lint (:androidApp:lintDebug), and full test suite (:shared:jvmTest 54/54 + :androidApp:testDebugUnitTest 77/77, combined 131/131 passed) all exited 0 offline."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "StreamingMarkdownParserTest (8/8 passed in :shared:jvmTest) verifies headings (#..######), paragraphs, unordered/ordered lists, blockquotes, horizontal rules, closed/open code fences with/without language tags, and inline spans (bold, italic, strikethrough, inlineCode, link, escapes, snake_case safety)."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "StreamingMarkdownParserTest.unclosedInlineDelimitersFallBackToLiteralTextWithoutDroppingContent, prefixStreamingFuzzPreservesAllNonDelimiterContentAtEveryCharacterPrefix, and pathologicalAndDeeplyNestedInputsExecuteInLinearTimeWithoutStackOverflow (all passed in :shared:jvmTest) verify character-by-character prefix safety, unclosed fence/delimiter fallback, and linear-time execution."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "ChatSessionControllerTest (9/9 passed in :shared:jvmTest, including firstTokenFlushesImmediatelyAndRapidBurstIsBatched, bufferedTokensFlushAfterBatchIntervalDuringStreamPause, stopGenerationSynchronouslyFlushesBufferedTokensWithZeroDrop, and failureFlushesBufferedTokensBeforeRecordingError) verifies immediate first-token flush, 50ms batching, zero dropped characters, and TTFT/decode telemetry."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "MarkdownMessageContentTest (4/4 passed) and ChatMarkdownAndCopyUiTest.assistantRendersRichMarkdownAndCodeFenceWhileUserPreservesRawMarkers (passed) under Robolectric @Config(sdk = [34]) verify assistant Markdown headings, lists, blockquotes, horizontal rules, inline spans (without launching intents on link tap), horizontally scrollable monospace fenced code blocks with optional language tag, and plain-text user bubbles."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "TypingIndicatorTest (3/3 passed) and ChatMarkdownAndCopyUiTest (preTtftTypingIndicatorAppearsBeforeFirstTokenAndDisappearsOnTokenOrStop, offScreenStreamingBelowIndicatorAppearsWhenOutputOverflowsAndScrollsToBottomOnClick) verify pre-TTFT chat_typing_indicator ('Thinking' semantics) lifecycle and floating chat_streaming_below_indicator scroll-to-bottom and hide behavior."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": "ChatMarkdownAndCopyUiTest.copyButtonCopiesRawAssistantMarkdownAndExcludesUserAndEmptyTurns (passed) verifies chat_copy_message_<turnId> copies exact raw turn.text to Android ClipboardManager, shows 'Copied' (chat_copied_indicator_<turnId>) before resetting after ~2s, and excludes empty pre-TTFT assistant turns and user turns."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}
