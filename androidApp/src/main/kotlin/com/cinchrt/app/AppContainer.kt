@@ -6,6 +6,10 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.work.WorkManager
+import com.cinchrt.app.mcp.CompositeMcpClientTransport
+import com.cinchrt.app.mcp.McpServersRepository
+import com.cinchrt.app.mcp.OkHttpMcpHttpTransport
+import com.cinchrt.app.mcp.TermuxStdioMcpTransport
 import com.cinchrt.app.models.AndroidSafStreamSource
 import com.cinchrt.app.models.HfAuthClient
 import com.cinchrt.app.models.HfTokenStore
@@ -20,9 +24,16 @@ import com.cinchrt.app.runtime.LiteRtLmInferenceEngine
 import com.cinchrt.app.storage.BenchmarkHistoryStore
 import com.cinchrt.app.storage.InstalledModelsRepository
 import com.cinchrt.app.termux.TermuxCommandBridge
+import com.cinchrt.app.tools.CustomToolsRepository
+import com.cinchrt.app.tools.DynamicToolRegistryManager
+import com.cinchrt.app.tools.KeystoreToolSecretStore
+import com.cinchrt.app.tools.OkHttpCustomWebhookExecutor
+import com.cinchrt.app.tools.TermuxCustomShellExecutor
+import com.cinchrt.app.tools.ToolSecretStore
 import com.cinchrt.app.ui.benchmark.BenchmarkViewModel
 import com.cinchrt.app.ui.chat.ChatViewModel
 import com.cinchrt.app.ui.models.ModelsViewModel
+import com.cinchrt.app.ui.tools.ToolsManagementViewModel
 import com.cinchrt.app.ui.workspace.WorkspaceViewModel
 import com.cinchrt.app.web.AndroidConnectivityProvider
 import com.cinchrt.app.web.KeystoreWebSearchTokenStore
@@ -40,9 +51,12 @@ import com.cinchrt.shared.benchmark.BenchmarkRunner
 import com.cinchrt.shared.benchmark.ToolCallProbeSuite
 import com.cinchrt.shared.catalog.CatalogLoader
 import com.cinchrt.shared.chat.ChatSessionController
+import com.cinchrt.shared.customtools.CustomShellExecutor
+import com.cinchrt.shared.customtools.CustomWebhookExecutor
 import com.cinchrt.shared.engine.InferenceEngine
 import com.cinchrt.shared.execution.CommandExecutor
 import com.cinchrt.shared.git.GitWorkflowService
+import com.cinchrt.shared.mcp.McpClientTransport
 import com.cinchrt.shared.model.ModelCatalogEntry
 import com.cinchrt.shared.model.RamCompatibilityClassifier
 import com.cinchrt.shared.tools.CoreCodingTools
@@ -90,6 +104,13 @@ class AppContainer internal constructor(
     val webSearchTokenStore: WebSearchTokenStore,
     val webSearchProvider: WebSearchProvider,
     val webPageFetcher: WebPageFetcher,
+    val toolSecretStore: ToolSecretStore,
+    val mcpServersRepository: McpServersRepository,
+    val customToolsRepository: CustomToolsRepository,
+    val mcpTransport: McpClientTransport,
+    val customShellExecutor: CustomShellExecutor,
+    val customWebhookExecutor: CustomWebhookExecutor,
+    val dynamicToolRegistryManager: DynamicToolRegistryManager,
     val toolRegistry: ToolRegistry,
     val deviceModelName: String,
     val appScope: CoroutineScope,
@@ -133,8 +154,13 @@ class AppContainer internal constructor(
             val workspacesRepository = WorkspacesRepository(filesDir)
             val gitTokenStore = KeystoreGitTokenStore(appContext)
             val webSearchTokenStore = KeystoreWebSearchTokenStore(appContext)
+            val toolSecretStore = KeystoreToolSecretStore(appContext)
+            val mcpServersRepository = McpServersRepository(filesDir)
+            val customToolsRepository = CustomToolsRepository(filesDir)
             val combinedRedactor: (String) -> String = { text ->
-                webSearchTokenStore.redactSecrets(gitTokenStore.redactSecrets(text))
+                toolSecretStore.redactSecrets(
+                    webSearchTokenStore.redactSecrets(gitTokenStore.redactSecrets(text)),
+                )
             }
             val commandHistoryStore = CommandHistoryStore(
                 filesDir = filesDir,
@@ -163,10 +189,39 @@ class AppContainer internal constructor(
                 webSearchProvider = webSearchProvider,
                 webPageFetcher = webPageFetcher,
             )
+            val termuxDirProvider: () -> String? = {
+                workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
+            }
+            val mcpTransport: McpClientTransport = CompositeMcpClientTransport(
+                httpTransport = OkHttpMcpHttpTransport(secretStore = toolSecretStore),
+                stdioTransport = TermuxStdioMcpTransport(
+                    executor = commandExecutor,
+                    termuxDirProvider = termuxDirProvider,
+                    secretRedactor = combinedRedactor,
+                ),
+            )
+            val customShellExecutor: CustomShellExecutor = TermuxCustomShellExecutor(
+                commandExecutor = commandExecutor,
+                termuxDirProvider = termuxDirProvider,
+                secretRedactor = combinedRedactor,
+            )
+            val customWebhookExecutor: CustomWebhookExecutor = OkHttpCustomWebhookExecutor(
+                secretStore = toolSecretStore,
+            )
+            val dynamicToolRegistryManager = DynamicToolRegistryManager(
+                builtInTools = toolRegistry.listTools(),
+                mcpServersFlow = mcpServersRepository.servers,
+                customToolsFlow = customToolsRepository.tools,
+                mcpTransport = mcpTransport,
+                customShellExecutor = customShellExecutor,
+                customWebhookExecutor = customWebhookExecutor,
+                connectivityProvider = connectivityProvider,
+                scope = appScope,
+            )
             val chatSessionController = createChatSessionController(
                 engine = inferenceEngine,
                 scope = appScope,
-                toolRegistry = toolRegistry,
+                dynamicToolRegistryManager = dynamicToolRegistryManager,
                 connectivityProvider = connectivityProvider,
                 workspacesRepository = workspacesRepository,
             )
@@ -200,6 +255,13 @@ class AppContainer internal constructor(
                 webSearchTokenStore = webSearchTokenStore,
                 webSearchProvider = webSearchProvider,
                 webPageFetcher = webPageFetcher,
+                toolSecretStore = toolSecretStore,
+                mcpServersRepository = mcpServersRepository,
+                customToolsRepository = customToolsRepository,
+                mcpTransport = mcpTransport,
+                customShellExecutor = customShellExecutor,
+                customWebhookExecutor = customWebhookExecutor,
+                dynamicToolRegistryManager = dynamicToolRegistryManager,
                 toolRegistry = toolRegistry,
                 deviceModelName = resolveDeviceModelName(),
                 appScope = appScope,
@@ -227,6 +289,10 @@ class AppContainer internal constructor(
             webSearchTokenStore: WebSearchTokenStore = KeystoreWebSearchTokenStore(context),
             webSearchProvider: WebSearchProvider = OkHttpWebSearchProvider(webSearchTokenStore),
             webPageFetcher: WebPageFetcher = OkHttpWebPageFetcher(),
+            toolSecretStore: ToolSecretStore = KeystoreToolSecretStore(context),
+            mcpTransport: McpClientTransport? = null,
+            customShellExecutor: CustomShellExecutor? = null,
+            customWebhookExecutor: CustomWebhookExecutor? = null,
         ): AppContainer {
             val appContext = context.applicationContext ?: context
             filesDir.mkdirs()
@@ -249,8 +315,12 @@ class AppContainer internal constructor(
             )
             val appScope = CoroutineScope(SupervisorJob() + mainDispatcher)
             val workspacesRepository = WorkspacesRepository(filesDir)
+            val mcpServersRepository = McpServersRepository(filesDir)
+            val customToolsRepository = CustomToolsRepository(filesDir)
             val combinedRedactor: (String) -> String = { text ->
-                webSearchTokenStore.redactSecrets(gitTokenStore.redactSecrets(text))
+                toolSecretStore.redactSecrets(
+                    webSearchTokenStore.redactSecrets(gitTokenStore.redactSecrets(text)),
+                )
             }
             val commandHistoryStore = CommandHistoryStore(
                 filesDir = filesDir,
@@ -275,10 +345,39 @@ class AppContainer internal constructor(
                 webSearchProvider = webSearchProvider,
                 webPageFetcher = webPageFetcher,
             )
+            val termuxDirProvider: () -> String? = {
+                workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
+            }
+            val resolvedMcpTransport: McpClientTransport = mcpTransport ?: CompositeMcpClientTransport(
+                httpTransport = OkHttpMcpHttpTransport(secretStore = toolSecretStore),
+                stdioTransport = TermuxStdioMcpTransport(
+                    executor = commandExecutor,
+                    termuxDirProvider = termuxDirProvider,
+                    secretRedactor = combinedRedactor,
+                ),
+            )
+            val resolvedCustomShellExecutor: CustomShellExecutor = customShellExecutor
+                ?: TermuxCustomShellExecutor(
+                    commandExecutor = commandExecutor,
+                    termuxDirProvider = termuxDirProvider,
+                    secretRedactor = combinedRedactor,
+                )
+            val resolvedCustomWebhookExecutor: CustomWebhookExecutor = customWebhookExecutor
+                ?: OkHttpCustomWebhookExecutor(secretStore = toolSecretStore)
+            val dynamicToolRegistryManager = DynamicToolRegistryManager(
+                builtInTools = toolRegistry.listTools(),
+                mcpServersFlow = mcpServersRepository.servers,
+                customToolsFlow = customToolsRepository.tools,
+                mcpTransport = resolvedMcpTransport,
+                customShellExecutor = resolvedCustomShellExecutor,
+                customWebhookExecutor = resolvedCustomWebhookExecutor,
+                connectivityProvider = connectivityProvider,
+                scope = appScope,
+            )
             val chatSessionController = createChatSessionController(
                 engine = inferenceEngine,
                 scope = appScope,
-                toolRegistry = toolRegistry,
+                dynamicToolRegistryManager = dynamicToolRegistryManager,
                 connectivityProvider = connectivityProvider,
                 workspacesRepository = workspacesRepository,
             )
@@ -312,6 +411,13 @@ class AppContainer internal constructor(
                 webSearchTokenStore = webSearchTokenStore,
                 webSearchProvider = webSearchProvider,
                 webPageFetcher = webPageFetcher,
+                toolSecretStore = toolSecretStore,
+                mcpServersRepository = mcpServersRepository,
+                customToolsRepository = customToolsRepository,
+                mcpTransport = resolvedMcpTransport,
+                customShellExecutor = resolvedCustomShellExecutor,
+                customWebhookExecutor = resolvedCustomWebhookExecutor,
+                dynamicToolRegistryManager = dynamicToolRegistryManager,
                 toolRegistry = toolRegistry,
                 deviceModelName = deviceModelName,
                 appScope = appScope,
@@ -353,13 +459,13 @@ class AppContainer internal constructor(
         private fun createChatSessionController(
             engine: InferenceEngine,
             scope: CoroutineScope,
-            toolRegistry: ToolRegistry,
+            dynamicToolRegistryManager: DynamicToolRegistryManager,
             connectivityProvider: NetworkConnectivityProvider,
             workspacesRepository: WorkspacesRepository,
         ): ChatSessionController = ChatSessionController(
             engine = engine,
             scope = scope,
-            toolRegistryProvider = { toolRegistry },
+            toolRegistryProvider = { dynamicToolRegistryManager.currentRegistry() },
             connectivityProvider = connectivityProvider,
             workspaceContextProvider = {
                 workspacesRepository.activeWorkspace.value?.let { "${it.displayName} (${it.backing.name})" }
@@ -452,6 +558,7 @@ internal class CinchRtViewModelFactory(
             webSearchTokenStore = container.webSearchTokenStore,
             connectivityProvider = container.connectivityProvider,
             workspacesRepository = container.workspacesRepository,
+            activeExternalToolCountFlow = container.dynamicToolRegistryManager.activeExternalToolCount,
         ) as T
 
         modelClass.isAssignableFrom(BenchmarkViewModel::class.java) -> BenchmarkViewModel(
@@ -473,6 +580,18 @@ internal class CinchRtViewModelFactory(
             workspaceFileSystemResolver = container.workspaceFileSystemResolver,
             gitWorkflowService = container.gitWorkflowService,
             toolRegistry = container.toolRegistry,
+        ) as T
+
+        modelClass.isAssignableFrom(ToolsManagementViewModel::class.java) -> ToolsManagementViewModel(
+            builtInTools = container.toolRegistry.listTools(),
+            mcpServersRepository = container.mcpServersRepository,
+            customToolsRepository = container.customToolsRepository,
+            mcpTransport = container.mcpTransport,
+            toolSecretStore = container.toolSecretStore,
+            customShellExecutor = container.customShellExecutor,
+            customWebhookExecutor = container.customWebhookExecutor,
+            connectivityProvider = container.connectivityProvider,
+            dynamicToolRegistryManager = container.dynamicToolRegistryManager,
         ) as T
 
         else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

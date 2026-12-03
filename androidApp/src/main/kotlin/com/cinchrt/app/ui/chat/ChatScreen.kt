@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -96,6 +97,7 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     isExpanded: Boolean,
     modifier: Modifier = Modifier,
+    onOpenToolsModal: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showWebSearchKeyDialog by rememberSaveable { mutableStateOf(false) }
@@ -129,7 +131,7 @@ fun ChatScreen(
         )
     }
 
-    val runtimeCallbacks = remember(viewModel) {
+    val runtimeCallbacks = remember(viewModel, onOpenToolsModal) {
         ChatRuntimeCallbacks(
             onSelectModel = viewModel::selectModel,
             onSelectBackendMode = viewModel::selectBackendMode,
@@ -144,6 +146,7 @@ fun ChatScreen(
             onSetHitlApprovalMode = viewModel::setHitlApprovalMode,
             onRefreshConnectivity = viewModel::refreshConnectivity,
             onOpenWebSearchKeyDialog = { showWebSearchKeyDialog = true },
+            onOpenToolsModal = onOpenToolsModal,
             onClearMessages = viewModel::clearMessages,
         )
     }
@@ -292,6 +295,7 @@ private data class ChatRuntimeCallbacks(
     val onSetHitlApprovalMode: (HitlApprovalMode) -> Unit,
     val onRefreshConnectivity: () -> Unit,
     val onOpenWebSearchKeyDialog: () -> Unit,
+    val onOpenToolsModal: () -> Unit,
     val onClearMessages: () -> Unit,
 )
 
@@ -494,13 +498,32 @@ private fun ChatRuntimeControlsBody(
         }
     }
 
-    OutlinedButton(
-        onClick = callbacks.onOpenWebSearchKeyDialog,
-        modifier = Modifier.testTag("chat_web_search_key_button"),
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(if (uiState.hasWebSearchApiKey) "Brave Search Key (Saved)" else "Brave Search Key")
+        OutlinedButton(
+            onClick = callbacks.onOpenWebSearchKeyDialog,
+            modifier = Modifier.testTag("chat_web_search_key_button"),
+        ) {
+            Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (uiState.hasWebSearchApiKey) "Brave Search Key (Saved)" else "Brave Search Key")
+        }
+        OutlinedButton(
+            onClick = callbacks.onOpenToolsModal,
+            modifier = Modifier.testTag("chat_open_tools_button"),
+        ) {
+            Icon(Icons.Outlined.Build, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                if (uiState.activeExternalToolCount > 0) {
+                    "Tools & MCP (${uiState.activeExternalToolCount})"
+                } else {
+                    "Tools & MCP"
+                },
+            )
+        }
     }
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

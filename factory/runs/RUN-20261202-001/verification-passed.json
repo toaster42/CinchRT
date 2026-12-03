@@ -1,0 +1,61 @@
+{
+  "run_id": "RUN-20261202-001",
+  "spec": "factory/specs/SPEC-005-phase3b1-mcp-client-custom-tools.md",
+  "target_project": ".",
+  "verified_at_utc": "2026-12-03T03:14:41Z",
+  "approved": true,
+  "checks": {
+    "dependency_diff": {
+      "command": "git diff -- gradle/libs.versions.toml \"*.gradle.kts\"",
+      "exit_code": 0,
+      "new_dependencies_count": 0
+    },
+    "typecheck": {
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exit_code": 0
+    },
+    "lint": {
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :androidApp:lintDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exit_code": 0
+    },
+    "build": {
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exit_code": 0
+    },
+    "test": {
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exit_code": 0,
+      "suites": {
+        "shared_jvmTest": {
+          "suites": 35,
+          "total": 167,
+          "passed": 167,
+          "failed": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "androidApp_testDebugUnitTest": {
+          "suites": 39,
+          "total": 201,
+          "passed": 201,
+          "failed": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      },
+      "total_tests": 368,
+      "total_passed": 368,
+      "total_failed": 0,
+      "total_skipped": 0
+    }
+  },
+  "acceptance_criteria": {
+    "AC-1": "PASSED - Zero new Maven/Gradle dependencies in gradle/libs.versions.toml or *.gradle.kts; full offline typecheck, lintDebug, assembleDebug, :shared:jvmTest (167/167), and :androidApp:testDebugUnitTest (201/201) exited 0.",
+    "AC-2": "PASSED - Verified by HitlPolicyTest, JsonSchemaPromptFormatterTest, AgentPromptBuilderTest, AgentLoopControllerTest, ToolRegistryTest (:shared:jvmTest) and DynamicToolRegistryManagerTest (:androidApp:testDebugUnitTest).",
+    "AC-3": "PASSED - Verified by McpJsonRpcCodecTest, McpSseParserTest, McpEndpointValidatorTest, and McpToolAdapterTest (:shared:jvmTest).",
+    "AC-4": "PASSED - Verified by OkHttpMcpHttpTransportTest (17/17 MockWebServer tests) and TermuxStdioMcpTransportTest (:androidApp:testDebugUnitTest).",
+    "AC-5": "PASSED - Verified by CustomToolValidatorAndRendererTest, CustomToolBundleCodecTest (:shared:jvmTest), and CustomToolExecutorsTest (10/10 MockWebServer & fake CommandExecutor tests, :androidApp:testDebugUnitTest).",
+    "AC-6": "PASSED - Verified by KeystoreToolSecretStoreTest, McpServersRepositoryTest, CustomToolsRepository tests in CustomToolExecutorsTest, and NetworkSecurityConfigTest (:androidApp:testDebugUnitTest).",
+    "AC-7": "PASSED - Verified by AgentTraceCardsTest, ToolsManagementUiTest (5/5), and McpAndCustomToolsFlowUiTest (3/3 compact w412dp & expanded w840dp Robolectric @Config(sdk = [34]) end-to-end tests)."
+  }
+}

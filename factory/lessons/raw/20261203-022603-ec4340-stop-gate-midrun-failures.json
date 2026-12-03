@@ -1,0 +1,19 @@
+{
+    "id":  "L-20261203-ec4340",
+    "agent_role":  "factory_orchestrator",
+    "scope":  "process",
+    "category":  "workflow",
+    "severity":  "medium",
+    "outcome":  "failure",
+    "symptom":  "Worker read_file errors mid-workflow re-triggered stop_quality_gate.ps1 Check 2 on coordinator during 30m idle wakeup",
+    "root_cause":  "ship_feature.py buffers worker lessons[] in memory until flush_lessons() at run completion, while post_tool_audit writes worker tool failures immediately to tool-failures.jsonl",
+    "recommendation":  "Skip Check 2 in stop_quality_gate.ps1 while waitingOnWorkflow is true, or check the active run\u0027s audit log for an in-flight run_workflow before requiring coordinator lesson capture",
+    "tags":  [
+                 "hooks",
+                 "stop-gate",
+                 "run-workflow",
+                 "kaizen"
+             ],
+    "created_at":  "2026-12-03T02:26:03Z",
+    "run_id":  "RUN-20261202-001"
+}

@@ -23,6 +23,59 @@ class ToolCallExtractorTest {
     )
 
     @Test
+    fun extractsGemma4HybridJsonQuotesFromLiveDeviceRepro() {
+        val raw = """<|tool_call>call:read_file{path: "AGENTS.md"}<tool_call|>"""
+
+        val extracted = ToolCallExtractor.extract(emptyList(), raw, knownTools)
+
+        assertEquals(1, extracted.size)
+        assertEquals("read_file", extracted.single().toolName)
+        assertEquals("AGENTS.md", extracted.single().arguments["path"]?.jsonPrimitive?.content)
+        assertEquals("", ToolCallExtractor.stripToolEnvelopes(raw, knownTools))
+    }
+
+    @Test
+    fun extractsParallelGemma4CallsWithNativeDelimitersAndBracesInValues() {
+        val raw = buildString {
+            append("Inspecting workspace.\n")
+            append("""<|tool_call>call:default_api:read_file{path:<|"|>AGENTS.md<|"|>,startLine:1}<tool_call|>""")
+            append("""<|tool_call>call:run_command{command:<|"|>echo "a}b{c" && pwd<|"|>,timeoutSec:30}<tool_call|>""")
+        }
+
+        val extracted = ToolCallExtractor.extract(emptyList(), raw, knownTools)
+
+        assertEquals(2, extracted.size)
+        assertEquals("read_file", extracted[0].toolName)
+        assertEquals("AGENTS.md", extracted[0].arguments["path"]?.jsonPrimitive?.content)
+        assertEquals("1", extracted[0].arguments["startLine"]?.jsonPrimitive?.content)
+        assertEquals("run_command", extracted[1].toolName)
+        assertEquals("""echo "a}b{c" && pwd""", extracted[1].arguments["command"]?.jsonPrimitive?.content)
+        assertEquals("30", extracted[1].arguments["timeoutSec"]?.jsonPrimitive?.content)
+        assertEquals("Inspecting workspace.", ToolCallExtractor.stripToolEnvelopes(raw, knownTools))
+    }
+
+    @Test
+    fun extractsGemma4DecoderStrippedKnownToolAndStripsFencedGemma4Block() {
+        val bare = """call:read_file{path:<|"|>AGENTS.md<|"|>}"""
+        val bareExtracted = ToolCallExtractor.extract(emptyList(), bare, knownTools)
+        assertEquals(1, bareExtracted.size)
+        assertEquals("read_file", bareExtracted.single().toolName)
+
+        // Unknown tool in bare syntax is ignored to prevent prose/code false positives
+        val unknownBare = """call:unknown_fn{x: 1}"""
+        assertTrue(ToolCallExtractor.extract(emptyList(), unknownBare, knownTools).isEmpty())
+
+        val fenced = """
+            Checking file:
+            ```
+            <|tool_call>call:read_file{path: "AGENTS.md"}<tool_call|>
+            ```
+        """.trimIndent()
+        val fencedExtracted = ToolCallExtractor.extract(emptyList(), fenced, knownTools)
+        assertEquals(1, fencedExtracted.size)
+        assertEquals("Checking file:", ToolCallExtractor.stripToolEnvelopes(fenced, knownTools))
+    }
+    @Test
     fun prefersNativeToolCallEventsOverFallbackText() {
         val nativeArgs = buildJsonObject { put("path", "src/Main.kt") }
         val nativeEvents = listOf(

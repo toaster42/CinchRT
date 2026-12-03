@@ -192,10 +192,10 @@ fun ToolCallTimelineCard(
                         label = "Arguments",
                         text = formattedArgs.ifBlank { "{}" },
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         OutlinedButton(
                             onClick = { onReject(trace.id) },
@@ -349,6 +349,8 @@ private fun riskTierLabel(tier: ToolRiskTier): String = when (tier) {
     ToolRiskTier.NETWORK_FETCH -> "Web Fetch"
     ToolRiskTier.MUTATING_FILE -> "File Patch"
     ToolRiskTier.SHELL_EXEC -> "Shell"
+    ToolRiskTier.MCP_EXTERNAL -> "MCP"
+    ToolRiskTier.CUSTOM_TOOL -> "Custom"
 }
 
 @Composable
@@ -357,7 +359,9 @@ private fun riskTierContainerColor(tier: ToolRiskTier): Color = when (tier) {
     ToolRiskTier.NETWORK_READ -> MaterialTheme.colorScheme.primaryContainer
 
     ToolRiskTier.NETWORK_FETCH,
-    ToolRiskTier.MUTATING_FILE -> MaterialTheme.colorScheme.tertiaryContainer
+    ToolRiskTier.MUTATING_FILE,
+    ToolRiskTier.MCP_EXTERNAL,
+    ToolRiskTier.CUSTOM_TOOL -> MaterialTheme.colorScheme.tertiaryContainer
 
     ToolRiskTier.SHELL_EXEC -> MaterialTheme.colorScheme.errorContainer
 }
@@ -368,7 +372,9 @@ private fun riskTierContentColor(tier: ToolRiskTier): Color = when (tier) {
     ToolRiskTier.NETWORK_READ -> MaterialTheme.colorScheme.onPrimaryContainer
 
     ToolRiskTier.NETWORK_FETCH,
-    ToolRiskTier.MUTATING_FILE -> MaterialTheme.colorScheme.onTertiaryContainer
+    ToolRiskTier.MUTATING_FILE,
+    ToolRiskTier.MCP_EXTERNAL,
+    ToolRiskTier.CUSTOM_TOOL -> MaterialTheme.colorScheme.onTertiaryContainer
 
     ToolRiskTier.SHELL_EXEC -> MaterialTheme.colorScheme.onErrorContainer
 }
