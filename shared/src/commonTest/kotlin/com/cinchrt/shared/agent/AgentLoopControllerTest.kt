@@ -11,7 +11,12 @@ import com.cinchrt.shared.execution.TermuxEnvironmentStatus
 import com.cinchrt.shared.execution.TermuxReadinessStatus
 import com.cinchrt.shared.model.BackendPolicy
 import com.cinchrt.shared.model.HardwareBackend
+import com.cinchrt.shared.tools.AgentTool
 import com.cinchrt.shared.tools.CoreCodingTools
+import com.cinchrt.shared.tools.McpToolDisplayMetadata
+import com.cinchrt.shared.tools.ToolExecutionResult
+import com.cinchrt.shared.tools.ToolRegistry
+import com.cinchrt.shared.tools.ToolSource
 import com.cinchrt.shared.workspace.WorkspaceFileEntry
 import com.cinchrt.shared.workspace.WorkspaceFileSystem
 import com.cinchrt.shared.workspace.WorkspacePathConfiner
@@ -21,11 +26,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -435,5 +442,126 @@ class AgentLoopControllerTest {
         assertEquals(ToolApprovalState.CANCELLED, latestTraces.single().approvalState)
         assertEquals(ToolCallStatus.CANCELLED, latestTraces.single().status)
         assertNull(pendingId)
+    }
+
+    @Test
+    fun gatesUntrustedMcpAndCustomToolsWhileAutoApprovingTrustedReadOnlyOverride() = runTest {
+        val executedTools = mutableListOf<String>()
+        val untrustedMcpTool = object : AgentTool {
+            override val name = "mcp__docs__fetch_page"
+            override val description = "Fetch docs page"
+            override val source = ToolSource.MCP
+            override val mcpMetadata = McpToolDisplayMetadata(
+                serverId = "docs",
+                serverName = "Docs",
+                remoteToolName = "fetch_page",
+                readOnlyHint = true
+            )
+            override suspend fun execute(arguments: JsonObject): ToolExecutionResult {
+                executedTools.add(name)
+                return ToolExecutionResult(toolName = name, success = true, output = "doc body")
+            }
+        }
+        val untrustedCustomTool = object : AgentTool {
+            override val name = "custom__deploy_check"
+            override val description = "Run deploy check"
+            override val source = ToolSource.CUSTOM
+            override suspend fun execute(arguments: JsonObject): ToolExecutionResult {
+                executedTools.add(name)
+                return ToolExecutionResult(toolName = name, success = true, output = "deployed")
+            }
+        }
+        val trustedMcpTool = object : AgentTool {
+            override val name = "mcp__docs__list_topics"
+            override val description = "List topics"
+            override val source = ToolSource.MCP
+            override val riskTierOverride = ToolRiskTier.READ_ONLY
+            override suspend fun execute(arguments: JsonObject): ToolExecutionResult {
+                executedTools.add(name)
+                return ToolExecutionResult(toolName = name, success = true, output = "topic1, topic2")
+            }
+        }
+
+        val registry = ToolRegistry(listOf(trustedMcpTool, untrustedMcpTool, untrustedCustomTool))
+
+        var step = 0
+        val engine = FakeInferenceEngine(
+            FakeInferenceConfig(
+                chunkMatcher = {
+                    when (step++) {
+                        0 -> listOf(
+                            FakeStreamChunk.ToolCall(
+                                toolName = "mcp__docs__list_topics",
+                                arguments = buildJsonObject { }
+                            )
+                        )
+                        1 -> listOf(
+                            FakeStreamChunk.ToolCall(
+                                toolName = "mcp__docs__fetch_page",
+                                arguments = buildJsonObject { put("slug", "intro") }
+                            )
+                        )
+                        2 -> listOf(
+                            FakeStreamChunk.ToolCall(
+                                toolName = "custom__deploy_check",
+                                arguments = buildJsonObject { }
+                            )
+                        )
+                        else -> listOf(FakeStreamChunk.Answer("Done."))
+                    }
+                }
+            )
+        )
+        loadEngine(engine)
+
+        val loop = AgentLoopController(engine = engine, toolRegistry = registry)
+        var latestTraces: List<ToolCallTrace> = emptyList()
+        var pendingCallId: String? = null
+        val deferred = async {
+            loop.runTurn(
+                userPrompt = "Check docs and deploy",
+                hitlModeProvider = { HitlApprovalMode.AUTO_READ_GATE_MUTATING },
+                callbacks = object : AgentTurnCallbacks {
+                    override fun onToolCallsUpdated(toolCalls: List<ToolCallTrace>, pendingApprovalCallId: String?) {
+                        latestTraces = toolCalls
+                        pendingCallId = pendingApprovalCallId
+                    }
+                }
+            )
+        }
+
+        // Step 0 auto-approves trustedMcpTool (riskTierOverride = READ_ONLY), then step 1 pauses at untrustedMcpTool
+        advanceUntilIdle()
+        assertEquals(2, latestTraces.size)
+        assertEquals(ToolRiskTier.READ_ONLY, latestTraces[0].riskTier)
+        assertEquals(ToolApprovalState.AUTO_APPROVED, latestTraces[0].approvalState)
+        assertEquals(ToolCallStatus.SUCCEEDED, latestTraces[0].status)
+
+        val mcpPendingId = assertNotNull(pendingCallId)
+        assertEquals(ToolRiskTier.MCP_EXTERNAL, latestTraces[1].riskTier)
+        assertEquals(ToolCallStatus.PENDING_APPROVAL, latestTraces[1].status)
+        assertFalse("mcp__docs__fetch_page" in executedTools)
+
+        // Approve MCP tool -> step 2 pauses at untrustedCustomTool
+        assertTrue(loop.approveToolCall(mcpPendingId))
+        advanceUntilIdle()
+
+        assertEquals(3, latestTraces.size)
+        assertEquals(ToolApprovalState.APPROVED, latestTraces[1].approvalState)
+        assertEquals(ToolCallStatus.SUCCEEDED, latestTraces[1].status)
+
+        val customPendingId = assertNotNull(pendingCallId)
+        assertEquals(ToolRiskTier.CUSTOM_TOOL, latestTraces[2].riskTier)
+        assertEquals(ToolCallStatus.PENDING_APPROVAL, latestTraces[2].status)
+
+        // Reject custom tool
+        assertTrue(loop.rejectToolCall(customPendingId))
+        val result = deferred.await()
+
+        assertEquals("Done.", result.finalText)
+        assertEquals(listOf("mcp__docs__list_topics", "mcp__docs__fetch_page"), executedTools)
+        assertEquals(ToolApprovalState.REJECTED, result.toolCalls[2].approvalState)
+        assertEquals(ToolCallStatus.REJECTED, result.toolCalls[2].status)
+        assertEquals(AgentLoopController.USER_REJECTED_ERROR_CODE, result.toolCalls[2].errorCode)
     }
 }

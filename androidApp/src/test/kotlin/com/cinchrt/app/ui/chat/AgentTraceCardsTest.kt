@@ -424,4 +424,198 @@ class AgentTraceCardsTest {
         composeRule.onNodeWithText("Error: OFFLINE").assertIsDisplayed()
         composeRule.onNodeWithText("Network offline").assertIsDisplayed()
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun toolCallTimelineCard_rendersPendingMcpExternalBadgesArgsAndCallbacksCompactAndNarrow() {
+        val trace = ToolCallTrace(
+            id = "call_mcp_1",
+            stepIndex = 0,
+            toolName = "mcp__github__get_issue",
+            argumentsJson = """{"owner":"cinchrt","repo":"app","issue":42}""",
+            riskTier = ToolRiskTier.MCP_EXTERNAL,
+            approvalState = ToolApprovalState.PENDING,
+            status = ToolCallStatus.PENDING_APPROVAL,
+        )
+        val expectedFormattedArgs = """
+            {
+                "owner": "cinchrt",
+                "repo": "app",
+                "issue": 42
+            }
+        """.trimIndent()
+
+        var useNarrowContainer by mutableStateOf(false)
+        val approvedIds = mutableListOf<String>()
+        val rejectedIds = mutableListOf<String>()
+
+        composeRule.setContent {
+            CinchRtTheme {
+                Box(
+                    modifier = if (useNarrowContainer) {
+                        Modifier.width(240.dp)
+                    } else {
+                        Modifier
+                    },
+                ) {
+                    ToolCallTimelineCard(
+                        trace = trace,
+                        onApprove = { approvedIds.add(it) },
+                        onReject = { rejectedIds.add(it) },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("chat_tool_call_call_mcp_1").assertIsDisplayed()
+        composeRule.onNodeWithText("#1").assertIsDisplayed()
+        composeRule.onNodeWithText("mcp__github__get_issue").assertIsDisplayed()
+        composeRule.onNodeWithText("MCP").assertIsDisplayed()
+        composeRule.onNodeWithText("Pending").assertIsDisplayed()
+        composeRule.onNodeWithText("Approval required").assertIsDisplayed()
+        composeRule.onNodeWithText("Arguments").assertIsDisplayed()
+        composeRule.onNodeWithText(expectedFormattedArgs).assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_hitl_approve_call_mcp_1").assertIsDisplayed().performClick()
+        assertEquals(listOf("call_mcp_1"), approvedIds)
+
+        // Verify narrow container (240.dp) keeps approval prompt and action buttons usable.
+        useNarrowContainer = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("MCP").assertIsDisplayed()
+        composeRule.onNodeWithText("Pending").assertIsDisplayed()
+        composeRule.onNodeWithText("Approval required").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_hitl_approve_call_mcp_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_hitl_reject_call_mcp_1").assertIsDisplayed().performClick()
+        assertEquals(listOf("call_mcp_1"), rejectedIds)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w840dp-h900dp")
+    fun toolCallTimelineCard_rendersPendingCustomToolBadgesArgsAndCallbacksExpanded() {
+        val trace = ToolCallTrace(
+            id = "call_custom_1",
+            stepIndex = 1,
+            toolName = "custom__deploy_check",
+            argumentsJson = """{"environment":"staging","dryRun":true}""",
+            riskTier = ToolRiskTier.CUSTOM_TOOL,
+            approvalState = ToolApprovalState.PENDING,
+            status = ToolCallStatus.PENDING_APPROVAL,
+        )
+        val expectedFormattedArgs = """
+            {
+                "environment": "staging",
+                "dryRun": true
+            }
+        """.trimIndent()
+
+        val approvedIds = mutableListOf<String>()
+        val rejectedIds = mutableListOf<String>()
+
+        composeRule.setContent {
+            CinchRtTheme {
+                ToolCallTimelineCard(
+                    trace = trace,
+                    onApprove = { approvedIds.add(it) },
+                    onReject = { rejectedIds.add(it) },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("chat_tool_call_call_custom_1").assertIsDisplayed()
+        composeRule.onNodeWithText("#2").assertIsDisplayed()
+        composeRule.onNodeWithText("custom__deploy_check").assertIsDisplayed()
+        composeRule.onNodeWithText("Custom").assertIsDisplayed()
+        composeRule.onNodeWithText("Pending").assertIsDisplayed()
+        composeRule.onNodeWithText("Approval required").assertIsDisplayed()
+        composeRule.onNodeWithText("Arguments").assertIsDisplayed()
+        composeRule.onNodeWithText(expectedFormattedArgs).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_hitl_approve_call_custom_1").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("chat_hitl_reject_call_custom_1").assertIsDisplayed().performClick()
+        assertEquals(listOf("call_custom_1"), approvedIds)
+        assertEquals(listOf("call_custom_1"), rejectedIds)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun toolCallTimelineCard_rendersCompletedMcpAndFailedCustomTracesAndExpandsDetails() {
+        val mcpSucceededTrace = ToolCallTrace(
+            id = "call_mcp_ok",
+            stepIndex = 0,
+            toolName = "mcp__github__get_issue",
+            argumentsJson = """{"issue":42}""",
+            riskTier = ToolRiskTier.MCP_EXTERNAL,
+            approvalState = ToolApprovalState.APPROVED,
+            status = ToolCallStatus.SUCCEEDED,
+            output = "Issue #42 is open",
+            durationMs = 84L,
+        )
+        val customFailedTrace = ToolCallTrace(
+            id = "call_custom_err",
+            stepIndex = 1,
+            toolName = "custom__deploy_check",
+            argumentsJson = """{"environment":"prod"}""",
+            riskTier = ToolRiskTier.CUSTOM_TOOL,
+            approvalState = ToolApprovalState.AUTO_APPROVED,
+            status = ToolCallStatus.FAILED,
+            output = "Webhook returned 503",
+            errorCode = "HTTP_503",
+            durationMs = 27L,
+        )
+
+        composeRule.setContent {
+            CinchRtTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ToolCallTimelineCard(
+                        trace = mcpSucceededTrace,
+                        onApprove = {},
+                        onReject = {},
+                    )
+                    ToolCallTimelineCard(
+                        trace = customFailedTrace,
+                        onApprove = {},
+                        onReject = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("chat_tool_call_call_mcp_ok").assertIsDisplayed()
+        composeRule.onNodeWithText("#1").assertIsDisplayed()
+        composeRule.onNodeWithText("mcp__github__get_issue").assertIsDisplayed()
+        composeRule.onNodeWithText("MCP").assertIsDisplayed()
+        composeRule.onNodeWithText("Approved").assertIsDisplayed()
+        composeRule.onNodeWithText("Succeeded").assertIsDisplayed()
+        composeRule.onNodeWithText("84 ms").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_tool_call_call_custom_err").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("#2").assertIsDisplayed()
+        composeRule.onNodeWithText("custom__deploy_check").assertIsDisplayed()
+        composeRule.onNodeWithText("Custom").assertIsDisplayed()
+        composeRule.onNodeWithText("Auto").assertIsDisplayed()
+        composeRule.onNodeWithText("Failed").assertIsDisplayed()
+        composeRule.onNodeWithText("27 ms").assertIsDisplayed()
+
+        assertEquals(0, composeRule.onAllNodesWithText("Issue #42 is open").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Error: HTTP_503").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Webhook returned 503").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("chat_hitl_approve_call_mcp_ok").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("chat_hitl_approve_call_custom_err").fetchSemanticsNodes().size)
+
+        composeRule.onNodeWithTag("chat_tool_call_toggle_call_mcp_ok").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("{\n    \"issue\": 42\n}").assertIsDisplayed()
+        composeRule.onNodeWithText("Issue #42 is open").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_tool_call_toggle_call_custom_err").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_tool_call_call_custom_err").performScrollTo()
+        composeRule.onNodeWithText("{\n    \"environment\": \"prod\"\n}").assertIsDisplayed()
+        composeRule.onNodeWithText("Error: HTTP_503").assertIsDisplayed()
+        composeRule.onNodeWithText("Webhook returned 503").assertIsDisplayed()
+
+        assertEquals(2, composeRule.onAllNodesWithText("Arguments").fetchSemanticsNodes().size)
+        assertEquals(2, composeRule.onAllNodesWithText("Output").fetchSemanticsNodes().size)
+    }
 }

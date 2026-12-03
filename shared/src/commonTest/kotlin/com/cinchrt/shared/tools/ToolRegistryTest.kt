@@ -499,4 +499,24 @@ class ToolRegistryTest {
         val decoded = Json.decodeFromString<ToolExecutionResult>(encoded)
         assertEquals(withFs, decoded)
     }
+
+    @Test
+    fun listToolsAndDefaultAgentToolPropertiesRemainBackwardCompatible() = runTest {
+        val simpleTool = object : AgentTool {
+            override val name = "simple_tool"
+            override val description = "Minimal tool using default properties"
+            override suspend fun execute(arguments: JsonObject): ToolExecutionResult =
+                ToolExecutionResult(toolName = name, success = true, output = "ok")
+        }
+
+        assertNull(simpleTool.parameterSchemaSummary)
+        assertEquals(ToolSource.BUILT_IN, simpleTool.source)
+        assertFalse(simpleTool.requiresNetwork)
+        assertNull(simpleTool.riskTierOverride)
+        assertNull(simpleTool.mcpMetadata)
+        assertEquals("OFFLINE", ToolErrorCodes.OFFLINE)
+
+        val registry = ToolRegistry(listOf(simpleTool))
+        assertEquals(listOf(simpleTool), registry.listTools())
+    }
 }

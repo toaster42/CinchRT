@@ -1,0 +1,9 @@
+{"timestampUtc":"2026-12-03T01:25:03Z","conversationId":"a956f017-52da-4cbd-bd7f-b0acd011e706","stepIdx":9,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-12-03T01:49:21Z","conversationId":"0c103055-e1fd-46d5-b4df-f37dc73146b9","stepIdx":21,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-12-03T02:09:17Z","conversationId":"e4990faf-ef94-4584-86cb-adf302c68a48","stepIdx":40,"tool":"read_file","error":"invalid line range: StartLine 230 is greater than EndLine 100"}
+{"timestampUtc":"2026-12-03T02:14:05Z","conversationId":"e4990faf-ef94-4584-86cb-adf302c68a48","stepIdx":100,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-12-03T02:19:54Z","conversationId":"f1cd9270-fb3d-4163-bc6c-17183eedb92b","stepIdx":73,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-12-03T02:20:18Z","conversationId":"f1cd9270-fb3d-4163-bc6c-17183eedb92b","stepIdx":88,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-12-03T02:31:39Z","conversationId":"f292ea1f-1111-491a-85e2-2ded18b15d96","stepIdx":50,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-12-03T02:49:53Z","conversationId":"6d8f27a5-e5a8-4215-bab6-0743cf04da01","stepIdx":18,"tool":"read_file","error":"file does not exist"}
+{"timestampUtc":"2026-12-03T02:50:15Z","conversationId":"6d8f27a5-e5a8-4215-bab6-0743cf04da01","stepIdx":28,"tool":"read_file","error":"file does not exist"}

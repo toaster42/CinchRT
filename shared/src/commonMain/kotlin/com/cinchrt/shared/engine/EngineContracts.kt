@@ -12,16 +12,16 @@ data class EngineLoadRequest(
     val modelPath: String,
     val cacheDir: String,
     val backendPolicy: BackendPolicy,
-    val maxTokens: Int = 2048,
+    val maxTokens: Int = 16384, //8192, //Bumped up from the default of 2048 to enable agentic tool calling without overflowing the context window
     val cpuThreads: Int = 4
 )
 
 data class GenerationConfig(
-    val maxOutputTokens: Int = 512,
+    val maxOutputTokens: Int = 4096, //2048, //was 512
     val temperature: Float = 0.2f,
     val topK: Int = 40,
     val enableThinking: Boolean = true,
-    val thinkingTokenBudget: Int = 512
+    val thinkingTokenBudget: Int = 4096 //2048 //was 512
 )
 
 sealed interface TokenStreamEvent {

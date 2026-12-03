@@ -58,7 +58,7 @@ object AgentPromptBuilder {
         val advertisedTools = if (isOnline) {
             availableTools
         } else {
-            availableTools.filterNot { it.name in WEB_TOOL_NAMES }
+            availableTools.filterNot { it.name in WEB_TOOL_NAMES || it.requiresNetwork }
         }
 
         val systemSection = buildSystemSection(advertisedTools, workspaceContext)
@@ -104,7 +104,16 @@ object AgentPromptBuilder {
             appendLine("(none)")
         } else {
             for (tool in tools) {
-                val schema = TOOL_SCHEMAS[tool.name] ?: "{}"
+                val schema = tool.parameterSchemaSummary
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let {
+                        JsonSchemaPromptFormatter.clampSingleLine(
+                            it,
+                            JsonSchemaPromptFormatter.DEFAULT_MAX_SCHEMA_CHARS
+                        )
+                    }
+                    ?: TOOL_SCHEMAS[tool.name]
+                    ?: "{}"
                 append("- ").append(tool.name).append(": ").append(tool.description)
                 append(" | args: ").appendLine(schema)
             }

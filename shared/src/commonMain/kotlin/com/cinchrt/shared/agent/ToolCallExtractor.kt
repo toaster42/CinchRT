@@ -97,7 +97,16 @@ object ToolCallExtractor {
             }
         }
 
-        // 2. Check raw trimmed JSON object or array.
+        // 2. Check Gemma 4 `<|tool_call>call:...<tool_call|>` blocks (raw, prose-wrapped, or parallel).
+        val gemmaTagged = Gemma4ToolCallParser.extractTagged(answerText)
+        if (gemmaTagged.isNotEmpty()) {
+            return SpanResult(
+                calls = gemmaTagged.map { it.call },
+                spansToStrip = gemmaTagged.map { it.range }
+            )
+        }
+
+        // 3. Check raw trimmed JSON object or array.
         val trimmed = answerText.trim()
         if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
             val rawParsed = parseJsonToolCalls(trimmed, knownToolNames)
@@ -106,7 +115,7 @@ object ToolCallExtractor {
             }
         }
 
-        // 3. Balanced `{...}` / `[...]` scanning inside surrounding prose.
+        // 4. Balanced `{...}` / `[...]` scanning inside surrounding prose.
         val foundCalls = mutableListOf<ParsedToolCall>()
         val foundSpans = mutableListOf<IntRange>()
         var i = 0
@@ -128,7 +137,20 @@ object ToolCallExtractor {
             }
             i += 1
         }
-        return SpanResult(foundCalls, foundSpans)
+        if (foundCalls.isNotEmpty()) {
+            return SpanResult(foundCalls, foundSpans)
+        }
+
+        // 5. Fallback for decoder-stripped Gemma 4 `call:<knownTool>{...}` calls.
+        val gemmaBare = Gemma4ToolCallParser.extractBareKnownCalls(answerText, knownToolNames)
+        if (gemmaBare.isNotEmpty()) {
+            return SpanResult(
+                calls = gemmaBare.map { it.call },
+                spansToStrip = gemmaBare.map { it.range }
+            )
+        }
+
+        return SpanResult(emptyList(), emptyList())
     }
 
     private data class FencedBlock(
@@ -144,15 +166,20 @@ object ToolCallExtractor {
         val calls = mutableListOf<ParsedToolCall>()
         val spans = mutableListOf<IntRange>()
         for (block in blocks) {
-            val parsed = parseJsonToolCalls(block.body, knownToolNames)
-            if (parsed.isNotEmpty()) {
-                calls.addAll(parsed)
+            val jsonCalls = parseJsonToolCalls(block.body, knownToolNames)
+            if (jsonCalls.isNotEmpty()) {
+                calls.addAll(jsonCalls)
+                spans.add(block.range)
+                continue
+            }
+            val gemmaCalls = Gemma4ToolCallParser.extractTagged(block.body)
+            if (gemmaCalls.isNotEmpty()) {
+                calls.addAll(gemmaCalls.map { it.call })
                 spans.add(block.range)
             }
         }
         return SpanResult(calls, spans)
     }
-
     private fun findFencedBlocks(text: String): List<FencedBlock> {
         val blocks = mutableListOf<FencedBlock>()
         var cursor = 0

@@ -10,6 +10,7 @@ import com.cinchrt.app.ui.chat.ChatViewModel
 import com.cinchrt.app.ui.models.ModelsViewModel
 import com.cinchrt.app.ui.navigation.CinchRtApp
 import com.cinchrt.app.ui.theme.CinchRtTheme
+import com.cinchrt.app.ui.tools.ToolsManagementViewModel
 import com.cinchrt.app.ui.workspace.WorkspaceViewModel
 
 class MainActivity : ComponentActivity() {
@@ -21,6 +22,7 @@ class MainActivity : ComponentActivity() {
     private val chatViewModel: ChatViewModel by viewModels { appContainer.viewModelFactory }
     private val benchmarkViewModel: BenchmarkViewModel by viewModels { appContainer.viewModelFactory }
     private val workspaceViewModel: WorkspaceViewModel by viewModels { appContainer.viewModelFactory }
+    private val toolsManagementViewModel: ToolsManagementViewModel by viewModels { appContainer.viewModelFactory }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -32,6 +34,7 @@ class MainActivity : ComponentActivity() {
                     chatViewModel = chatViewModel,
                     benchmarkViewModel = benchmarkViewModel,
                     workspaceViewModel = workspaceViewModel,
+                    toolsManagementViewModel = toolsManagementViewModel,
                 )
             }
         }

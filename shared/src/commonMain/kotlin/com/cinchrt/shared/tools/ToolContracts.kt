@@ -1,5 +1,6 @@
 package com.cinchrt.shared.tools
 
+import com.cinchrt.shared.agent.ToolRiskTier
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
@@ -7,6 +8,31 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
+
+/**
+ * Origin category of an [AgentTool] registered in [ToolRegistry].
+ */
+@Serializable
+enum class ToolSource {
+    BUILT_IN,
+    MCP,
+    CUSTOM
+}
+
+/**
+ * Informational display metadata attached to MCP-backed tools.
+ *
+ * Note: [readOnlyHint] and [destructiveHint] come from untrusted remote server annotations
+ * and never bypass HITL gating unless explicitly trusted by the user.
+ */
+@Serializable
+data class McpToolDisplayMetadata(
+    val serverId: String,
+    val serverName: String,
+    val remoteToolName: String,
+    val readOnlyHint: Boolean = false,
+    val destructiveHint: Boolean = false
+)
 
 /**
  * Structured result returned by an [AgentTool] invocation via [ToolRegistry].
@@ -26,6 +52,11 @@ data class ToolExecutionResult(
 interface AgentTool {
     val name: String
     val description: String
+    val parameterSchemaSummary: String? get() = null
+    val source: ToolSource get() = ToolSource.BUILT_IN
+    val requiresNetwork: Boolean get() = false
+    val riskTierOverride: ToolRiskTier? get() = null
+    val mcpMetadata: McpToolDisplayMetadata? get() = null
     suspend fun execute(arguments: JsonObject): ToolExecutionResult
 }
 
@@ -43,6 +74,8 @@ class ToolRegistry(tools: List<AgentTool>) {
     }
 
     fun listToolNames(): List<String> = toolsByName.keys.toList()
+
+    fun listTools(): List<AgentTool> = toolsByName.values.toList()
 
     fun getTool(toolName: String): AgentTool? = toolsByName[toolName]
 
@@ -92,6 +125,7 @@ internal object ToolErrorCodes {
     const val COMMAND_FAILED = "COMMAND_FAILED"
     const val GIT_STATUS_FAILED = "GIT_STATUS_FAILED"
     const val GIT_DIFF_FAILED = "GIT_DIFF_FAILED"
+    const val OFFLINE = "OFFLINE"
 }
 
 internal class InvalidToolArgumentsException(message: String) : IllegalArgumentException(message)

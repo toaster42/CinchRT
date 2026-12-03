@@ -33,6 +33,8 @@ interface AgentTurnCallbacks {
 
     companion object {
         val NO_OP = object : AgentTurnCallbacks {}
+
+
     }
 }
 
@@ -66,6 +68,9 @@ class AgentLoopController(
     companion object {
         const val DEFAULT_MAX_TOOL_STEPS: Int = 6
         const val USER_REJECTED_ERROR_CODE: String = "USER_REJECTED"
+        private val STREAM_ENVELOPE_MARKERS = listOf(Gemma4ToolCallParser.OPEN_TAG, "```")
+
+
     }
 
     @Volatile
@@ -233,7 +238,7 @@ class AgentLoopController(
                 }
 
                 appendParagraph(committedAnswerBuilder, strippedStepProse)
-                if (strippedStepProse.isNotEmpty()) {
+                if (strippedStepProse.isNotEmpty() || stepOutcome.didStreamAnswer) {
                     callbacks.onAnswerTextUpdated(committedAnswerBuilder.toString())
                 }
 
@@ -291,7 +296,8 @@ class AgentLoopController(
         val thinkingDurationMs: Long,
         val nativeToolCalls: List<TokenStreamEvent.ToolCallEvent>,
         val telemetry: GenerationTelemetry?,
-        val failedErrorMessage: String? = null
+        val failedErrorMessage: String? = null,
+        val didStreamAnswer: Boolean = false
     )
 
     private suspend fun executeModelStep(
@@ -319,6 +325,7 @@ class AgentLoopController(
         var terminalTelemetry: GenerationTelemetry? = null
         var terminalErrorMessage: String? = null
         var completedFullText: String? = null
+        var didStreamAnswer = false
 
         fun emitThinkingState(insideThinking: Boolean) {
             val combinedThinking = combineParagraphs(priorThinkingText, stepThinkingBuffer.toString())
@@ -340,13 +347,21 @@ class AgentLoopController(
                     val safePrefix = current.substring(0, triggerIndex)
                     streamedPrefixLen = triggerIndex
                     val combined = combineParagraphs(committedAnswerPrefix, safePrefix.trimEnd())
+                    didStreamAnswer = true // <-- mark streamed
                     callbacks.onAnswerTextUpdated(combined)
                 }
                 holdStreaming = true
             } else {
-                streamedPrefixLen = current.length
-                val combined = combineParagraphs(committedAnswerPrefix, current)
-                callbacks.onAnswerTextUpdated(combined)
+                // Hold back trailing partial prefixes like "<|tool" or "``" without latching holdStreaming,
+                // so normal prose like "x < 5" resumes cleanly on the next token.
+                val holdTailLen = trailingEnvelopePrefixLength(current, streamedPrefixLen)
+                val safeEnd = (current.length - holdTailLen).coerceAtLeast(streamedPrefixLen)
+                if (safeEnd > streamedPrefixLen) {
+                    streamedPrefixLen = safeEnd
+                    val combined = combineParagraphs(committedAnswerPrefix, current.substring(0, safeEnd))
+                    didStreamAnswer = true // <-- mark streamed
+                    callbacks.onAnswerTextUpdated(combined)
+                }
             }
         }
 
@@ -466,7 +481,8 @@ class AgentLoopController(
             thinkingDurationMs = stepThinkingDurationMs,
             nativeToolCalls = nativeToolCalls,
             telemetry = terminalTelemetry,
-            failedErrorMessage = terminalErrorMessage
+            failedErrorMessage = terminalErrorMessage,
+            didStreamAnswer = didStreamAnswer
         )
     }
 
@@ -479,8 +495,10 @@ class AgentLoopController(
         callbacks: AgentTurnCallbacks
     ): Int {
         val callId = nextCallId()
-        val riskTier = HitlPolicy.riskTierFor(call.toolName)
-        val requiresApproval = HitlPolicy.requiresApproval(call.toolName, hitlModeProvider())
+        val resolvedTool = toolRegistry.getTool(call.toolName)
+        val approvalMode = hitlModeProvider()
+        val riskTier = HitlPolicy.riskTierFor(resolvedTool, call.toolName)
+        val requiresApproval = HitlPolicy.requiresApproval(resolvedTool, call.toolName, approvalMode)
         val argumentsJson = call.arguments.toString()
 
         var diffPreview: InlineDiffPreview? = null
@@ -614,12 +632,28 @@ class AgentLoopController(
     private fun findEnvelopeStartIndex(text: String, fromIndex: Int): Int {
         val searchStart = fromIndex.coerceAtLeast(0)
         val fenceIdx = text.indexOf("```", startIndex = searchStart)
+        val gemmaIdx = text.indexOf(Gemma4ToolCallParser.OPEN_TAG, startIndex = searchStart)
         val braceIdx = text.indexOf('{', startIndex = searchStart)
         val bracketIdx = text.indexOf('[', startIndex = searchStart)
-        val candidates = listOf(fenceIdx, braceIdx, bracketIdx).filter { it >= 0 }
+        val candidates = listOf(fenceIdx, gemmaIdx, braceIdx, bracketIdx).filter { it >= 0 }
         return candidates.minOrNull() ?: -1
     }
 
+    private fun trailingEnvelopePrefixLength(text: String, fromIndex: Int): Int {
+        val available = text.length - fromIndex.coerceAtLeast(0)
+        if (available <= 0) return 0
+        var maxHold = 0
+        for (marker in STREAM_ENVELOPE_MARKERS) {
+            val maxLen = minOf(available, marker.length - 1)
+            for (len in maxLen downTo 1) {
+                if (text.endsWith(marker.substring(0, len))) {
+                    if (len > maxHold) maxHold = len
+                    break
+                }
+            }
+        }
+        return maxHold
+    }
     private fun appendParagraph(builder: StringBuilder, text: String) {
         if (text.isBlank()) return
         if (builder.isNotEmpty()) {

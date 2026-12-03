@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -98,6 +99,7 @@ fun WorkspaceScreen(
     viewModel: WorkspaceViewModel,
     isExpanded: Boolean,
     modifier: Modifier = Modifier,
+    onOpenToolsModal: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -239,6 +241,7 @@ fun WorkspaceScreen(
                         onLinkSafFolder = { linkSafTreeLauncher.launch(null) },
                         onOpenCloneDialog = { showCloneDialog = true },
                         onOpenGitPatDialog = { showGitPatDialog = true },
+                        onOpenToolsModal = onOpenToolsModal,
                     )
                 }
                 item {
@@ -319,6 +322,7 @@ fun WorkspaceScreen(
                     onLinkSafFolder = { linkSafTreeLauncher.launch(null) },
                     onOpenCloneDialog = { showCloneDialog = true },
                     onOpenGitPatDialog = { showGitPatDialog = true },
+                    onOpenToolsModal = onOpenToolsModal,
                 )
             }
             item {
@@ -580,6 +584,7 @@ private fun WorkspaceSelectorAndActionsCard(
     onLinkSafFolder: () -> Unit,
     onOpenCloneDialog: () -> Unit,
     onOpenGitPatDialog: () -> Unit,
+    onOpenToolsModal: () -> Unit,
 ) {
     var selectorExpanded by remember { mutableStateOf(false) }
 
@@ -622,6 +627,14 @@ private fun WorkspaceSelectorAndActionsCard(
                     Icon(Icons.Outlined.Key, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text(if (hasGitToken) "Git PAT Saved" else "Git PAT")
+                }
+                OutlinedButton(
+                    onClick = onOpenToolsModal,
+                    modifier = Modifier.testTag("workspace_open_tools_button"),
+                ) {
+                    Icon(Icons.Outlined.Build, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tools & MCP")
                 }
             }
 

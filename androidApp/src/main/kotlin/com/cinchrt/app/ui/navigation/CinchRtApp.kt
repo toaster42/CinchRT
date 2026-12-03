@@ -31,6 +31,8 @@ import com.cinchrt.app.ui.chat.ChatScreen
 import com.cinchrt.app.ui.chat.ChatViewModel
 import com.cinchrt.app.ui.models.ModelsScreen
 import com.cinchrt.app.ui.models.ModelsViewModel
+import com.cinchrt.app.ui.tools.ToolsManagementModal
+import com.cinchrt.app.ui.tools.ToolsManagementViewModel
 import com.cinchrt.app.ui.workspace.WorkspaceScreen
 import com.cinchrt.app.ui.workspace.WorkspaceViewModel
 
@@ -54,12 +56,22 @@ fun CinchRtApp(
     workspaceViewModel: WorkspaceViewModel,
     modifier: Modifier = Modifier,
     initialDestination: CinchRtDestination = CinchRtDestination.MODELS,
+    toolsManagementViewModel: ToolsManagementViewModel? = null,
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(initialDestination) }
+    var showToolsModal by rememberSaveable { mutableStateOf(false) }
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val isExpanded = windowSizeClass.isWidthAtLeastBreakpoint(
         WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
     )
+
+    if (showToolsModal && toolsManagementViewModel != null) {
+        ToolsManagementModal(
+            viewModel = toolsManagementViewModel,
+            onDismiss = { showToolsModal = false },
+            isExpanded = isExpanded,
+        )
+    }
 
     NavigationSuiteScaffold(
         modifier = modifier
@@ -113,6 +125,7 @@ fun CinchRtApp(
                 CinchRtDestination.CHAT -> ChatScreen(
                     viewModel = chatViewModel,
                     isExpanded = isExpanded,
+                    onOpenToolsModal = { showToolsModal = true },
                     modifier = contentModifier,
                 )
 
@@ -125,6 +138,7 @@ fun CinchRtApp(
                 CinchRtDestination.WORKSPACE -> WorkspaceScreen(
                     viewModel = workspaceViewModel,
                     isExpanded = isExpanded,
+                    onOpenToolsModal = { showToolsModal = true },
                     modifier = contentModifier,
                 )
             }

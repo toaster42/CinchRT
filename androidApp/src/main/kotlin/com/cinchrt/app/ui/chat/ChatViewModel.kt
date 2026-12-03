@@ -71,6 +71,7 @@ data class ChatScreenUiState(
     val hasWebSearchApiKey: Boolean = false,
     val maskedWebSearchApiKey: String? = null,
     val statusMessage: String? = null,
+    val activeExternalToolCount: Int = 0,
 ) {
     val selectedModel: InstalledModelRecord?
         get() = installedModels.firstOrNull { it.id == selectedModelId }
@@ -98,9 +99,11 @@ class ChatViewModel(
     private val webSearchTokenStore: WebSearchTokenStore? = null,
     private val connectivityProvider: NetworkConnectivityProvider? = null,
     private val workspacesRepository: WorkspacesRepository? = null,
+    private val activeExternalToolCountFlow: StateFlow<Int>? = null,
 ) : ViewModel() {
 
     private val emptyWorkspaceFlow = MutableStateFlow<WorkspaceRecord?>(null)
+    private val emptyExternalToolCountFlow = MutableStateFlow(0)
 
     private val localControls = MutableStateFlow(
         ChatLocalControlsState(
@@ -117,7 +120,8 @@ class ChatViewModel(
         installedModelsRepository.models,
         chatSessionController.uiState,
         workspacesRepository?.activeWorkspace ?: emptyWorkspaceFlow,
-    ) { controls, installed, session, activeWorkspace ->
+        activeExternalToolCountFlow ?: emptyExternalToolCountFlow,
+    ) { controls, installed, session, activeWorkspace, activeExternalToolCount ->
         val effectiveSelectedId = when {
             controls.selectedModelId != null && installed.any { it.id == controls.selectedModelId } ->
                 controls.selectedModelId
@@ -150,6 +154,7 @@ class ChatViewModel(
             hasWebSearchApiKey = controls.hasWebSearchApiKey,
             maskedWebSearchApiKey = controls.maskedWebSearchApiKey,
             statusMessage = controls.statusMessage,
+            activeExternalToolCount = activeExternalToolCount,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -162,6 +167,7 @@ class ChatViewModel(
             isOnline = localControls.value.isOnline,
             hasWebSearchApiKey = localControls.value.hasWebSearchApiKey,
             maskedWebSearchApiKey = localControls.value.maskedWebSearchApiKey,
+            activeExternalToolCount = activeExternalToolCountFlow?.value ?: 0,
         ),
     )
 

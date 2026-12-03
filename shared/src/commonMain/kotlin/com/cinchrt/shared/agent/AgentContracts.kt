@@ -1,5 +1,7 @@
 package com.cinchrt.shared.agent
 
+import com.cinchrt.shared.tools.AgentTool
+import com.cinchrt.shared.tools.ToolSource
 import kotlinx.serialization.Serializable
 
 /**
@@ -21,7 +23,9 @@ enum class ToolRiskTier {
     NETWORK_READ,
     NETWORK_FETCH,
     MUTATING_FILE,
-    SHELL_EXEC
+    SHELL_EXEC,
+    MCP_EXTERNAL,
+    CUSTOM_TOOL
 }
 
 /**
@@ -81,7 +85,7 @@ data class ToolCallTrace(
 )
 
 /**
- * Pure policy engine mapping tool names to risk tiers and determining HITL approval requirements.
+ * Pure policy engine mapping tool names and [AgentTool] metadata to risk tiers and HITL approval requirements.
  */
 object HitlPolicy {
     fun riskTierFor(toolName: String): ToolRiskTier = when (toolName) {
@@ -98,10 +102,31 @@ object HitlPolicy {
         else -> ToolRiskTier.SHELL_EXEC
     }
 
+    fun riskTierFor(tool: AgentTool?, toolName: String): ToolRiskTier {
+        tool?.riskTierOverride?.let { return it }
+        return when (tool?.source) {
+            ToolSource.MCP -> ToolRiskTier.MCP_EXTERNAL
+            ToolSource.CUSTOM -> ToolRiskTier.CUSTOM_TOOL
+            ToolSource.BUILT_IN, null -> riskTierFor(toolName)
+        }
+    }
+
     fun requiresApproval(toolName: String, mode: HitlApprovalMode): Boolean = when (mode) {
         HitlApprovalMode.STRICT_ASK_ALL -> true
         HitlApprovalMode.AUTO_READ_GATE_MUTATING ->
             riskTierFor(toolName) !in AUTO_APPROVED_TIERS
+
+        HitlApprovalMode.SESSION_TRUST -> false
+    }
+
+    fun requiresApproval(
+        tool: AgentTool?,
+        toolName: String,
+        mode: HitlApprovalMode
+    ): Boolean = when (mode) {
+        HitlApprovalMode.STRICT_ASK_ALL -> true
+        HitlApprovalMode.AUTO_READ_GATE_MUTATING ->
+            riskTierFor(tool, toolName) !in AUTO_APPROVED_TIERS
 
         HitlApprovalMode.SESSION_TRUST -> false
     }
