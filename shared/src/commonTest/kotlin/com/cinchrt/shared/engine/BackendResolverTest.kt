@@ -23,7 +23,21 @@ class BackendResolverTest {
     )
 
     @Test
-    fun autoFallbackUsesGpuWhenNpuFailsAndAttachesTelemetry() = runTest {
+    fun autoPolicyPrefersGpuFirstWhenHealthy() = runTest {
+        val factory = FakeBackendEngineFactory()
+        val resolver = BackendResolver(factory)
+
+        val result = resolver.load(testRequest(BackendPolicy.Auto()))
+
+        assertTrue(result.isSuccess)
+        assertEquals(HardwareBackend.GPU, result.getOrThrow())
+        assertEquals(HardwareBackend.GPU, resolver.activeBackend)
+        assertEquals(listOf(HardwareBackend.GPU), factory.openAttempts.map { it.second })
+        assertTrue(resolver.fallbackHistory.isEmpty())
+    }
+
+    @Test
+    fun autoFallbackUsesNpuWhenGpuFailsAndAttachesTelemetry() = runTest {
         val factory = FakeBackendEngineFactory(
             FakeInferenceConfig(
                 scriptedResponses = mapOf("ping" to listOf("pong", "!")),
@@ -33,24 +47,24 @@ class BackendResolverTest {
             )
         )
         factory.failBackend(
-            backend = HardwareBackend.NPU,
-            errorCode = "NPU_UNSUPPORTED",
-            message = "NPU delegate unavailable on device"
+            backend = HardwareBackend.GPU,
+            errorCode = "GPU_UNSUPPORTED",
+            message = "GPU delegate unavailable on device"
         )
         val resolver = BackendResolver(factory)
 
         val result = resolver.load(testRequest(BackendPolicy.Auto()))
 
         assertTrue(result.isSuccess)
-        assertEquals(HardwareBackend.GPU, result.getOrThrow())
-        assertEquals(HardwareBackend.GPU, resolver.activeBackend)
-        assertEquals(listOf(HardwareBackend.NPU, HardwareBackend.GPU), factory.openAttempts.map { it.second })
+        assertEquals(HardwareBackend.NPU, result.getOrThrow())
+        assertEquals(HardwareBackend.NPU, resolver.activeBackend)
+        assertEquals(listOf(HardwareBackend.GPU, HardwareBackend.NPU), factory.openAttempts.map { it.second })
 
         assertEquals(1, resolver.fallbackHistory.size)
         val attempt = resolver.fallbackHistory.single()
-        assertEquals(HardwareBackend.NPU, attempt.backend)
-        assertEquals("NPU_UNSUPPORTED", attempt.errorCode)
-        assertEquals("NPU delegate unavailable on device", attempt.message)
+        assertEquals(HardwareBackend.GPU, attempt.backend)
+        assertEquals("GPU_UNSUPPORTED", attempt.errorCode)
+        assertEquals("GPU delegate unavailable on device", attempt.message)
 
         val events = resolver.generateStream("ping", GenerationConfig()).toList()
         val tokens = events.filterIsInstance<TokenStreamEvent.Token>()
@@ -58,7 +72,7 @@ class BackendResolverTest {
 
         assertEquals(listOf("pong", "!"), tokens.map { it.text })
         assertEquals("pong!", completed.fullText)
-        assertEquals(HardwareBackend.GPU, completed.telemetry.activeBackend)
+        assertEquals(HardwareBackend.NPU, completed.telemetry.activeBackend)
         assertEquals(resolver.fallbackHistory, completed.telemetry.fallbackHistory)
         assertEquals(2400L, completed.telemetry.peakMemoryMb)
     }
@@ -66,8 +80,8 @@ class BackendResolverTest {
     @Test
     fun autoPolicyReturnsFailureWhenAllBackendsFail() = runTest {
         val factory = FakeBackendEngineFactory()
-        factory.failBackend(HardwareBackend.NPU, "NPU_ERR", "No NPU")
-        factory.failBackend(HardwareBackend.GPU, UnsupportedOperationException("No Vulkan GPU"))
+        factory.failBackend(HardwareBackend.GPU, "GPU_ERR", "No Vulkan GPU")
+        factory.failBackend(HardwareBackend.NPU, UnsupportedOperationException("No NPU"))
         factory.failBackend(HardwareBackend.CPU, IllegalStateException("Corrupt model bundle"))
         val resolver = BackendResolver(factory)
 
@@ -76,15 +90,15 @@ class BackendResolverTest {
         assertTrue(result.isFailure)
         assertNull(resolver.activeBackend)
         assertEquals(
-            listOf(HardwareBackend.NPU, HardwareBackend.GPU, HardwareBackend.CPU),
+            listOf(HardwareBackend.GPU, HardwareBackend.NPU, HardwareBackend.CPU),
             factory.openAttempts.map { it.second }
         )
 
         val error = assertIs<BackendUnavailableException>(result.exceptionOrNull())
         assertNull(error.requestedBackend)
         assertEquals(3, error.attempts.size)
-        assertEquals(listOf(HardwareBackend.NPU, HardwareBackend.GPU, HardwareBackend.CPU), error.attempts.map { it.backend })
-        assertEquals("NPU_ERR", error.attempts[0].errorCode)
+        assertEquals(listOf(HardwareBackend.GPU, HardwareBackend.NPU, HardwareBackend.CPU), error.attempts.map { it.backend })
+        assertEquals("GPU_ERR", error.attempts[0].errorCode)
         assertEquals("BACKEND_UNSUPPORTED", error.attempts[1].errorCode)
         assertEquals("INIT_FAILED", error.attempts[2].errorCode)
         assertEquals(error.attempts, resolver.fallbackHistory)
@@ -124,9 +138,9 @@ class BackendResolverTest {
         val unloadedFailed = assertIs<TokenStreamEvent.Failed>(unloadedEvents.single())
         assertEquals(ActiveEngineManager.ENGINE_NOT_LOADED_CODE, unloadedFailed.errorCode)
 
-        factory.failBackend(HardwareBackend.NPU, "NPU_ERR", "No NPU")
+        factory.failBackend(HardwareBackend.GPU, "GPU_ERR", "No GPU")
         assertTrue(resolver.load(testRequest(BackendPolicy.Auto())).isSuccess)
-        assertEquals(HardwareBackend.GPU, resolver.activeBackend)
+        assertEquals(HardwareBackend.NPU, resolver.activeBackend)
         assertEquals(1, resolver.fallbackHistory.size)
 
         resolver.unload()
@@ -143,7 +157,7 @@ class BackendResolverTest {
     @Test
     fun cancellationDuringOpenIsNotSwallowedAsFallback() = runTest {
         val factory = FakeBackendEngineFactory()
-        factory.failBackend(HardwareBackend.NPU, CancellationException("Cancelled by caller"))
+        factory.failBackend(HardwareBackend.GPU, CancellationException("Cancelled by caller"))
         val resolver = BackendResolver(factory)
 
         val deferred = async {
@@ -153,7 +167,7 @@ class BackendResolverTest {
         assertFailsWith<CancellationException> {
             deferred.await()
         }
-        assertEquals(listOf(HardwareBackend.NPU), factory.openAttempts.map { it.second })
+        assertEquals(listOf(HardwareBackend.GPU), factory.openAttempts.map { it.second })
         assertNull(resolver.activeBackend)
     }
 }

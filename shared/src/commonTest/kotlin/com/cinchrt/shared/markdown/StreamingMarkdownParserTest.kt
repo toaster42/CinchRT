@@ -253,6 +253,12 @@ class StreamingMarkdownParserTest {
                 if (block is MarkdownBlock.Heading) {
                     assertTrue(block.level in 1..6)
                 }
+                if (block is MarkdownBlock.Table) {
+                    assertEquals(block.headers.size, block.alignments.size)
+                    block.rows.forEach { row ->
+                        assertEquals(block.headers.size, row.size)
+                    }
+                }
             }
 
             val expectedLetters = extractAsciiLetters(prefix)
@@ -295,6 +301,308 @@ class StreamingMarkdownParserTest {
         assertTrue(elapsed < 5.seconds, "Expected linear-time execution under 5s, took $elapsed")
     }
 
+    @Test
+    fun parsesBasicTablesWithAndWithoutOuterPipesAndAlignments() {
+        val withOuterPipes = """
+            | Backend | Speedup | Status | Notes |
+            | --- | :--- | :---: | ---: |
+            | GPU | 4x | Ready | Default |
+            | NPU | 2x | Ready | Fallback |
+        """.trimIndent()
+
+        val table = assertIs<MarkdownBlock.Table>(
+            StreamingMarkdownParser.parse(withOuterPipes).blocks.single()
+        )
+        assertEquals(
+            listOf(
+                listOf(MarkdownInline.Text("Backend")),
+                listOf(MarkdownInline.Text("Speedup")),
+                listOf(MarkdownInline.Text("Status")),
+                listOf(MarkdownInline.Text("Notes")),
+            ),
+            table.headers
+        )
+        assertEquals(
+            listOf(
+                TableAlignment.LEFT,
+                TableAlignment.LEFT,
+                TableAlignment.CENTER,
+                TableAlignment.RIGHT,
+            ),
+            table.alignments
+        )
+        assertEquals(2, table.rows.size)
+        assertEquals(listOf(MarkdownInline.Text("GPU")), table.rows[0][0])
+        assertEquals(listOf(MarkdownInline.Text("Default")), table.rows[0][3])
+        assertEquals(listOf(MarkdownInline.Text("NPU")), table.rows[1][0])
+        assertEquals(listOf(MarkdownInline.Text("Fallback")), table.rows[1][3])
+
+        val withoutOuterPipes = """
+            Name | Score
+            :---: | ---:
+            Alpha | 99
+        """.trimIndent()
+        val pipeLessTable = assertIs<MarkdownBlock.Table>(
+            StreamingMarkdownParser.parse(withoutOuterPipes).blocks.single()
+        )
+        assertEquals(
+            listOf(TableAlignment.CENTER, TableAlignment.RIGHT),
+            pipeLessTable.alignments
+        )
+        assertEquals(
+            listOf(
+                listOf(
+                    listOf(MarkdownInline.Text("Alpha")),
+                    listOf(MarkdownInline.Text("99")),
+                )
+            ),
+            pipeLessTable.rows
+        )
+
+        val singleColumn = """
+            | Only |
+            | - |
+            | Row |
+        """.trimIndent()
+        val singleColTable = assertIs<MarkdownBlock.Table>(
+            StreamingMarkdownParser.parse(singleColumn).blocks.single()
+        )
+        assertEquals(1, singleColTable.headers.size)
+        assertEquals(listOf(TableAlignment.LEFT), singleColTable.alignments)
+        assertEquals(listOf(listOf(listOf(MarkdownInline.Text("Row")))), singleColTable.rows)
+    }
+
+    @Test
+    fun parsesTableCellsWithInlineFormattingEscapedPipesAndInlineCodePipes() {
+        val md = """
+            | **Feature** | *Syntax* | `Pipe | Span` | Link |
+            | :--- | :---: | :--- | ---: |
+            | ~~Old~~ **New** | A \| B | `x | y` and `a || b` | [Docs](https://example.com) |
+            | Trailing | Escaped\\ | Done \| | \\|
+            | A\\|B | C\\\|D | E |
+        """.trimIndent()
+
+        val table = assertIs<MarkdownBlock.Table>(
+            StreamingMarkdownParser.parse(md).blocks.single()
+        )
+        assertEquals(4, table.headers.size)
+        assertEquals(listOf(MarkdownInline.Bold(listOf(MarkdownInline.Text("Feature")))), table.headers[0])
+        assertEquals(listOf(MarkdownInline.Italic(listOf(MarkdownInline.Text("Syntax")))), table.headers[1])
+        assertEquals(listOf(MarkdownInline.InlineCode("Pipe | Span")), table.headers[2])
+        assertEquals(listOf(MarkdownInline.Text("Link")), table.headers[3])
+
+        assertEquals(3, table.rows.size)
+        val row0 = table.rows[0]
+        assertEquals(
+            listOf(
+                MarkdownInline.Strikethrough(listOf(MarkdownInline.Text("Old"))),
+                MarkdownInline.Text(" "),
+                MarkdownInline.Bold(listOf(MarkdownInline.Text("New"))),
+            ),
+            row0[0]
+        )
+        assertEquals(listOf(MarkdownInline.Text("A | B")), row0[1])
+        assertEquals(
+            listOf(
+                MarkdownInline.InlineCode("x | y"),
+                MarkdownInline.Text(" and "),
+                MarkdownInline.InlineCode("a || b"),
+            ),
+            row0[2]
+        )
+        assertEquals(listOf(MarkdownInline.Link("Docs", "https://example.com")), row0[3])
+
+        val row1 = table.rows[1]
+        assertEquals(listOf(MarkdownInline.Text("Trailing")), row1[0])
+        assertEquals(listOf(MarkdownInline.Text("Escaped\\")), row1[1])
+        assertEquals(listOf(MarkdownInline.Text("Done |")), row1[2])
+        assertEquals(listOf(MarkdownInline.Text("\\")), row1[3])
+
+        val row2 = table.rows[2]
+        assertEquals(listOf(MarkdownInline.Text("A\\")), row2[0])
+        assertEquals(listOf(MarkdownInline.Text("B")), row2[1])
+        assertEquals(listOf(MarkdownInline.Text("C\\|D")), row2[2])
+        assertEquals(listOf(MarkdownInline.Text("E")), row2[3])
+    }
+
+    @Test
+    fun normalizesRaggedTableBodyRowsToHeaderColumnCount() {
+        val md = """
+            | Col1 | Col2 | Col3 |
+            | --- | --- | --- |
+            | OnlyOne |
+            | One | Two | Three | Four | Five |
+            | | Middle |
+        """.trimIndent()
+
+        val table = assertIs<MarkdownBlock.Table>(
+            StreamingMarkdownParser.parse(md).blocks.single()
+        )
+        assertEquals(3, table.headers.size)
+        assertEquals(3, table.rows.size)
+
+        assertEquals(
+            listOf(
+                listOf(MarkdownInline.Text("OnlyOne")),
+                emptyList(),
+                emptyList(),
+            ),
+            table.rows[0]
+        )
+        assertEquals(
+            listOf(
+                listOf(MarkdownInline.Text("One")),
+                listOf(MarkdownInline.Text("Two")),
+                listOf(MarkdownInline.Text("Three")),
+            ),
+            table.rows[1]
+        )
+        assertEquals(
+            listOf(
+                emptyList(),
+                listOf(MarkdownInline.Text("Middle")),
+                emptyList(),
+            ),
+            table.rows[2]
+        )
+    }
+
+    @Test
+    fun invalidTableDelimitersAndNonPipeLinesFallBackToParagraphOrHorizontalRule() {
+        val mismatchColumns = """
+            | A | B |
+            | --- |
+            | 1 | 2 |
+        """.trimIndent()
+        assertIs<MarkdownBlock.Paragraph>(
+            StreamingMarkdownParser.parse(mismatchColumns).blocks.single()
+        )
+
+        val missingHyphen = """
+            | A | B |
+            | : | :: |
+            | 1 | 2 |
+        """.trimIndent()
+        assertIs<MarkdownBlock.Paragraph>(
+            StreamingMarkdownParser.parse(missingHyphen).blocks.single()
+        )
+
+        val invalidDelimiterChars = """
+            | A | B |
+            | --- | -a- |
+        """.trimIndent()
+        assertIs<MarkdownBlock.Paragraph>(
+            StreamingMarkdownParser.parse(invalidDelimiterChars).blocks.single()
+        )
+
+        val escapedPipeOnlyHeader = """
+            A \| B
+            --- | ---
+        """.trimIndent()
+        assertIs<MarkdownBlock.Paragraph>(
+            StreamingMarkdownParser.parse(escapedPipeOnlyHeader).blocks.single()
+        )
+
+        val pipeInsideInlineCodeOnly = """
+            `a | b`
+            --- | ---
+        """.trimIndent()
+        assertIs<MarkdownBlock.Paragraph>(
+            StreamingMarkdownParser.parse(pipeInsideInlineCodeOnly).blocks.single()
+        )
+
+        val headerFollowedByHr = """
+            | A |
+            ---
+        """.trimIndent()
+        val hrDoc = StreamingMarkdownParser.parse(headerFollowedByHr)
+        assertEquals(2, hrDoc.blocks.size)
+        assertIs<MarkdownBlock.Paragraph>(hrDoc.blocks[0])
+        assertIs<MarkdownBlock.HorizontalRule>(hrDoc.blocks[1])
+    }
+
+    @Test
+    fun tableInterruptsPrecedingParagraphAndStopsBeforeSubsequentBlocks() {
+        val md = """
+            Summary before table
+            | Key | Value |
+            | --- | ---: |
+            | GPU | Fast |
+            # Heading After
+            - Bullet after
+            ```kotlin
+            println("ok")
+            ```
+        """.trimIndent()
+
+        val doc = StreamingMarkdownParser.parse(md)
+        assertEquals(5, doc.blocks.size)
+        assertIs<MarkdownBlock.Paragraph>(doc.blocks[0])
+        val table = assertIs<MarkdownBlock.Table>(doc.blocks[1])
+        assertEquals(1, table.rows.size)
+        assertIs<MarkdownBlock.Heading>(doc.blocks[2])
+        assertIs<MarkdownBlock.BulletList>(doc.blocks[3])
+        assertIs<MarkdownBlock.CodeFence>(doc.blocks[4])
+    }
+
+    @Test
+    fun streamingTablePrefixesTransitionCleanlyAndPreserveContentInLinearTime() {
+        val streamingTable = """
+            Intro line
+            | Metric | **Value** | Link |
+            | :--- | :---: | ---: |
+            | Latency | `12 | ms` | [Doc](https://example.com) |
+            | Escape \| Col | **ok** | done |
+        """.trimIndent()
+
+        var sawTable = false
+        for (prefixLen in 0..streamingTable.length) {
+            val prefix = streamingTable.substring(0, prefixLen)
+            val doc = StreamingMarkdownParser.parse(prefix)
+            doc.blocks.forEach { block ->
+                if (block is MarkdownBlock.Table) {
+                    sawTable = true
+                    assertEquals(block.headers.size, block.alignments.size)
+                    block.rows.forEach { row ->
+                        assertEquals(block.headers.size, row.size)
+                    }
+                }
+            }
+            assertEquals(
+                extractAsciiLetters(prefix),
+                extractAsciiLetters(extractDocumentText(doc)),
+                "Letter mismatch at prefixLen=$prefixLen"
+            )
+        }
+        assertTrue(sawTable)
+
+        // Header + partial delimiter with mismatched column count stays Paragraph until complete
+        val partialDelimiter = "| A | B |\n| ---"
+        assertIs<MarkdownBlock.Paragraph>(
+            StreamingMarkdownParser.parse(partialDelimiter).blocks.single()
+        )
+        val completeDelimiter = "| A | B |\n| --- | ---"
+        val partialRowStarted = "$completeDelimiter\n|"
+        val tableWithStartedRow = assertIs<MarkdownBlock.Table>(
+            StreamingMarkdownParser.parse(partialRowStarted).blocks.single()
+        )
+        assertEquals(1, tableWithStartedRow.rows.size)
+        assertEquals(listOf(emptyList(), emptyList()), tableWithStartedRow.rows[0])
+
+        val largeTable = buildString {
+            append("| C1 | C2 | C3 |\n| --- | :---: | ---: |\n")
+            repeat(2_000) { idx ->
+                append("| item$idx | `a | b` | \\|val |\n")
+            }
+        }
+        val elapsed = measureTime {
+            val parsed = StreamingMarkdownParser.parse(largeTable)
+            val table = assertIs<MarkdownBlock.Table>(parsed.blocks.single())
+            assertEquals(2_000, table.rows.size)
+        }
+        assertTrue(elapsed < 5.seconds, "Expected linear-time table parsing under 5s, took $elapsed")
+    }
+
     private fun extractAsciiLetters(text: String): String {
         val sb = StringBuilder()
         for (ch in text) {
@@ -319,6 +627,12 @@ class StreamingMarkdownParserTest {
                 is MarkdownBlock.OrderedList -> block.items.forEach { appendInlinesText(it, sb) }
                 is MarkdownBlock.BlockQuote -> appendInlinesText(block.inlines, sb)
                 MarkdownBlock.HorizontalRule -> Unit
+                is MarkdownBlock.Table -> {
+                    block.headers.forEach { appendInlinesText(it, sb) }
+                    block.rows.forEach { row ->
+                        row.forEach { appendInlinesText(it, sb) }
+                    }
+                }
             }
         }
         return sb.toString()

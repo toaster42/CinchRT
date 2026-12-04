@@ -37,13 +37,13 @@ class FakeInferenceEngineTest {
                 },
                 ttftMs = 50L,
                 perTokenDelayMs = 25L,
-                peakMemoryByBackend = mapOf(HardwareBackend.GPU to 3100L)
+                peakMemoryByBackend = mapOf(HardwareBackend.NPU to 3100L)
             )
         )
-        engine.failBackend(HardwareBackend.NPU, "NPU_OFFLINE", "NPU busy")
+        engine.failBackend(HardwareBackend.GPU, "GPU_OFFLINE", "GPU busy")
 
         val loadResult = engine.load(request())
-        assertEquals(HardwareBackend.GPU, loadResult.getOrThrow())
+        assertEquals(HardwareBackend.NPU, loadResult.getOrThrow())
 
         val events = engine.generateStream(
             prompt = "Call read_file on README.md",
@@ -57,8 +57,9 @@ class FakeInferenceEngineTest {
 
         val completed = events.filterIsInstance<TokenStreamEvent.Completed>().single()
         assertEquals("""{"tool":"read_file","path":"README.md"}""", completed.fullText)
-        assertEquals(HardwareBackend.GPU, completed.telemetry.activeBackend)
+        assertEquals(HardwareBackend.NPU, completed.telemetry.activeBackend)
         assertEquals(1, completed.telemetry.fallbackHistory.size)
+        assertEquals(HardwareBackend.GPU, completed.telemetry.fallbackHistory.single().backend)
         assertEquals(50L, completed.telemetry.ttftMs)
         assertEquals(75L, completed.telemetry.totalLatencyMs)
         assertEquals(2, completed.telemetry.decodeTokens)

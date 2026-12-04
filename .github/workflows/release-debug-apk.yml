@@ -1,4 +1,14 @@
-name: Release Debug APK
+# Builds and publishes an EPHEMERAL-KEY DEBUG APK (`cinchrt-*-debug.apk`) for testing and development only.
+#
+# IMPORTANT:
+# - This workflow produces an unsigned-for-production debug APK signed with an ephemeral runner-generated
+#   Android debug keystore—NOT a production-signed release.
+# - Because each CI runner (and local developer machine) generates a different debug keystore, installing a new
+#   debug build over an existing one requires uninstalling first or replacing app-private storage (`filesDir/models/`).
+#   Users should export installed `.litertlm` models via SAF Export in the Models tab before upgrading debug APKs.
+# - Planned production signed releases will use a maintainer-managed release keystore stored in GitHub Encrypted
+#   Secrets to sign `:androidApp:assembleRelease` consistently across app upgrades (see `docs/DEVELOPER_SETUP.md`).
+name: Release Debug APK (Ephemeral Debug Key — Testing Only)
 
 on:
   release:
@@ -6,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing release tag to attach the built APK to (leave blank to upload as workflow artifact only)"
+        description: "Optional existing release tag to attach the ephemeral debug APK to (leave blank to upload as workflow artifact only)"
         required: false
         default: ""
 
@@ -15,7 +25,7 @@ permissions:
 
 jobs:
   build-and-attach-apk:
-    name: Build & Attach Debug APK
+    name: Build & Attach Ephemeral Debug APK (Testing Only)
     runs-on: ubuntu-latest
 
     steps:
@@ -37,12 +47,12 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
-      - name: Run tests and build Debug APK
+      - name: Run tests and build Ephemeral Debug APK
         run: |
           chmod +x ./gradlew
           ./gradlew :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:assembleDebug --no-daemon
 
-      - name: Package Debug APK and SHA-256 checksum
+      - name: Package Ephemeral Debug APK and SHA-256 checksum
         id: package
         env:
           EVENT_TAG: ${{ github.event.release.tag_name }}
@@ -68,7 +78,7 @@ jobs:
           echo "apk_path=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "sha_path=dist/${APK_NAME}.sha256" >> "$GITHUB_OUTPUT"
 
-      - name: Upload workflow artifact
+      - name: Upload Ephemeral Debug APK workflow artifact (non-production)
         uses: actions/upload-artifact@v4
         with:
           name: cinchrt-debug-apk
@@ -77,7 +87,7 @@ jobs:
             ${{ steps.package.outputs.sha_path }}
           retention-days: 14
 
-      - name: Attach APK and checksum to GitHub Release
+      - name: Attach Ephemeral Debug APK and checksum to GitHub Release (non-production)
         if: steps.package.outputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,3 +96,37 @@ jobs:
           SHA_PATH: ${{ steps.package.outputs.sha_path }}
         run: |
           gh release upload "$RELEASE_TAG" "$APK_PATH" "$SHA_PATH" --clobber
+
+      - name: Write Debug APK integrity & upgrade warning summary
+        env:
+          APK_PATH: ${{ steps.package.outputs.apk_path }}
+          SHA_PATH: ${{ steps.package.outputs.sha_path }}
+          RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
+        run: |
+          APK_FILE="$(basename "$APK_PATH")"
+          SHA_VALUE="$(awk '{print $1}' "$SHA_PATH")"
+          {
+            echo "## CinchRT Ephemeral-Key Debug APK Summary"
+            echo ""
+            echo "> **Testing & Development Build Only — Not Production-Signed**"
+            echo ">"
+            echo "> \`${APK_FILE}\` was built with \`:androidApp:assembleDebug\` and signed using an **ephemeral runner-generated Android debug keystore**. It is **NOT** a production-signed release."
+            echo ""
+            echo "### Artifact & Integrity Verification"
+            echo "- **APK:** \`${APK_FILE}\`"
+            echo "- **SHA-256:** \`${SHA_VALUE}\` (verify with \`sha256sum -c ${APK_FILE}.sha256\`)"
+            if [ -n "$RELEASE_TAG" ]; then
+              echo "- **Attached Release Tag:** \`${RELEASE_TAG}\`"
+            else
+              echo "- **Destination:** Workflow artifact (\`cinchrt-debug-apk\`, 14-day retention)"
+            fi
+            echo ""
+            echo "### Model Storage Warning When Upgrading Debug Builds"
+            echo "Reinstalling a debug APK signed with a different ephemeral CI or local debug keystore replaces app-private storage (\`filesDir/models/\`). Before upgrading or uninstalling:"
+            echo "1. Open the **Models** tab in CinchRT and tap **Export** (SAF Export) on each installed \`.litertlm\` model."
+            echo "2. Install the new debug APK."
+            echo "3. Use **Import .litertlm** in the **Models** tab to restore your models offline without re-downloading."
+            echo ""
+            echo "### Planned Production Signed-Release Process"
+            echo "Production releases will use a **maintainer-managed release keystore** stored in **GitHub Encrypted Secrets** to configure release signing for \`:androidApp:assembleRelease\`, preserving a stable signing identity across app updates. See \`docs/DEVELOPER_SETUP.md\` for details."
+          } >> "$GITHUB_STEP_SUMMARY"

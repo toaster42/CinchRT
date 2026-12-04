@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -57,8 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cinchrt.app.models.ModelExportProgress
 import com.cinchrt.shared.model.DownloadStatus
 import com.cinchrt.shared.model.InstalledModelRecord
+import com.cinchrt.shared.model.ModelPathSanitizer
 import com.cinchrt.shared.model.ModelSource
 import com.cinchrt.shared.model.RamCompatibility
 
@@ -71,12 +74,23 @@ fun ModelsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showHfTokenDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingExportModelId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
             viewModel.importLocalModel(uri)
+        }
+    }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri: Uri? ->
+        val targetModelId = pendingExportModelId
+        pendingExportModelId = null
+        if (uri != null && targetModelId != null) {
+            viewModel.exportInstalledModel(targetModelId, uri)
         }
     }
 
@@ -109,6 +123,14 @@ fun ModelsScreen(
 
     val launchSafImport: () -> Unit = {
         openDocumentLauncher.launch(arrayOf("*/*"))
+    }
+
+    val launchSafExport: (InstalledModelRecord) -> Unit = { record ->
+        pendingExportModelId = record.id
+        val safeId = runCatching { ModelPathSanitizer.sanitizeIdentifier(record.id) }
+            .getOrElse { "model" }
+        val suggestedFilename = "$safeId${ModelPathSanitizer.MODEL_FILE_EXTENSION}"
+        createDocumentLauncher.launch(suggestedFilename)
     }
 
     if (isExpanded) {
@@ -156,7 +178,10 @@ fun ModelsScreen(
                     items(uiState.installedModels, key = { it.record.id }) { item ->
                         InstalledModelCard(
                             item = item,
+                            exportingModelId = uiState.exportingModelId,
+                            exportProgress = uiState.exportProgress,
                             onUseInChat = { onOpenModelInChat(item.record) },
+                            onExport = { launchSafExport(item.record) },
                             onDelete = { viewModel.deleteInstalledModel(item.record.id) },
                         )
                     }
@@ -234,7 +259,10 @@ fun ModelsScreen(
                 items(uiState.installedModels, key = { "inst_${it.record.id}" }) { item ->
                     InstalledModelCard(
                         item = item,
+                        exportingModelId = uiState.exportingModelId,
+                        exportProgress = uiState.exportProgress,
                         onUseInChat = { onOpenModelInChat(item.record) },
+                        onExport = { launchSafExport(item.record) },
                         onDelete = { viewModel.deleteInstalledModel(item.record.id) },
                     )
                 }
@@ -441,13 +469,18 @@ private fun EmptyInstalledModelsCard() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InstalledModelCard(
     item: InstalledModelUiItem,
+    exportingModelId: String?,
+    exportProgress: ModelExportProgress?,
     onUseInChat: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val record = item.record
+    val isExportingThisModel = exportingModelId == record.id
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -477,12 +510,47 @@ private fun InstalledModelCard(
                 }
                 RamBadgeChip(item.ramCompatibility)
             }
-            Row(
+            if (isExportingThisModel) {
+                val activeProgress = exportProgress?.takeIf { it.modelId == record.id }
+                val fraction = activeProgress?.fraction ?: 0f
+                val bytesWritten = activeProgress?.bytesWritten ?: 0L
+                val totalBytes = activeProgress?.totalBytes ?: record.fileSizeBytes
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("models_export_progress_${record.id}"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (totalBytes > 0L) {
+                            "Exporting… ${formatBytes(bytesWritten)} / ${formatBytes(totalBytes)}"
+                        } else {
+                            "Exporting…"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilledTonalButton(onClick = onUseInChat) {
                     Text("Open in Chat")
+                }
+                OutlinedButton(
+                    onClick = onExport,
+                    enabled = exportingModelId == null,
+                    modifier = Modifier.testTag("models_export_button_${record.id}"),
+                ) {
+                    Icon(Icons.Outlined.SaveAlt, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isExportingThisModel) "Exporting…" else "Export")
                 }
                 OutlinedButton(onClick = onDelete) {
                     Icon(Icons.Outlined.Delete, contentDescription = null)

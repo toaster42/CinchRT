@@ -11,12 +11,12 @@ enum class HardwareBackend {
 
 @Serializable
 sealed interface BackendPolicy {
-    /** Chat default: try NPU -> GPU -> CPU, recording fallback diagnostics. */
+    /** Chat default: try GPU -> NPU -> CPU, recording fallback diagnostics. */
     @Serializable
     data class Auto(
         val order: List<HardwareBackend> = listOf(
-            HardwareBackend.NPU,
             HardwareBackend.GPU,
+            HardwareBackend.NPU,
             HardwareBackend.CPU
         )
     ) : BackendPolicy

@@ -10,13 +10,16 @@ import com.cinchrt.app.mcp.CompositeMcpClientTransport
 import com.cinchrt.app.mcp.McpServersRepository
 import com.cinchrt.app.mcp.OkHttpMcpHttpTransport
 import com.cinchrt.app.mcp.TermuxStdioMcpTransport
+import com.cinchrt.app.models.AndroidSafOutputStreamSink
 import com.cinchrt.app.models.AndroidSafStreamSource
 import com.cinchrt.app.models.HfAuthClient
 import com.cinchrt.app.models.HfTokenStore
 import com.cinchrt.app.models.KeystoreHfTokenStore
 import com.cinchrt.app.models.ModelDownloadManager
 import com.cinchrt.app.models.ModelDownloadWorker
+import com.cinchrt.app.models.SafModelExporter
 import com.cinchrt.app.models.SafModelImporter
+import com.cinchrt.app.models.SafOutputStreamSink
 import com.cinchrt.app.models.SafStreamSource
 import com.cinchrt.app.runtime.AndroidDeviceMemoryMonitor
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
@@ -89,6 +92,7 @@ class AppContainer internal constructor(
     val benchmarkHistoryStore: BenchmarkHistoryStore,
     val modelDownloadManager: ModelDownloadManager,
     val safModelImporter: SafModelImporter,
+    val safModelExporter: SafModelExporter,
     val inferenceEngine: InferenceEngine,
     val toolCallProbeSuite: ToolCallProbeSuite,
     val chatSessionController: ChatSessionController,
@@ -142,6 +146,10 @@ class AppContainer internal constructor(
                 context = appContext,
                 modelsDir = modelsDir,
                 installedModelsRepository = installedModelsRepository,
+            )
+            val safModelExporter = SafModelExporter(
+                context = appContext,
+                modelsDir = modelsDir,
             )
             val inferenceEngine = LiteRtLmInferenceEngine.create(
                 context = appContext,
@@ -240,6 +248,7 @@ class AppContainer internal constructor(
                 benchmarkHistoryStore = benchmarkHistoryStore,
                 modelDownloadManager = modelDownloadManager,
                 safModelImporter = safModelImporter,
+                safModelExporter = safModelExporter,
                 inferenceEngine = inferenceEngine,
                 toolCallProbeSuite = ToolCallProbeSuite,
                 chatSessionController = chatSessionController,
@@ -277,6 +286,7 @@ class AppContainer internal constructor(
             memoryMonitor: DeviceMemoryMonitor = AndroidDeviceMemoryMonitor(context),
             hfTokenStore: HfTokenStore = KeystoreHfTokenStore(context),
             safStreamSource: SafStreamSource = AndroidSafStreamSource(context),
+            safOutputStreamSink: SafOutputStreamSink = AndroidSafOutputStreamSink(context),
             workManager: WorkManager = WorkManager.getInstance(context.applicationContext ?: context),
             catalogEntries: List<ModelCatalogEntry> = CatalogLoader.loadDefault(),
             deviceModelName: String = "Pixel Fold (Test)",
@@ -312,6 +322,10 @@ class AppContainer internal constructor(
                 modelsDir = modelsDir,
                 streamSource = safStreamSource,
                 installedModelsRepository = installedModelsRepository,
+            )
+            val safModelExporter = SafModelExporter(
+                modelsDir = modelsDir,
+                outputStreamSink = safOutputStreamSink,
             )
             val appScope = CoroutineScope(SupervisorJob() + mainDispatcher)
             val workspacesRepository = WorkspacesRepository(filesDir)
@@ -396,6 +410,7 @@ class AppContainer internal constructor(
                 benchmarkHistoryStore = benchmarkHistoryStore,
                 modelDownloadManager = modelDownloadManager,
                 safModelImporter = safModelImporter,
+                safModelExporter = safModelExporter,
                 inferenceEngine = inferenceEngine,
                 toolCallProbeSuite = ToolCallProbeSuite,
                 chatSessionController = chatSessionController,
@@ -547,6 +562,7 @@ internal class CinchRtViewModelFactory(
             installedModelsRepository = container.installedModelsRepository,
             modelDownloadManager = container.modelDownloadManager,
             safModelImporter = container.safModelImporter,
+            safModelExporter = container.safModelExporter,
         ) as T
 
         modelClass.isAssignableFrom(ChatViewModel::class.java) -> ChatViewModel(

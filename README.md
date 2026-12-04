@@ -15,20 +15,30 @@
 
 When heavier reasoning or remote orchestration is needed, CinchRT is designed to seamlessly bridge to optional cloud fallbacks and remote orchestrators, keeping your mobile device as the primary control center.
 
-> **Project Status:** Active Development — Phases 1, 1.5, and 2 implemented; preparing Phase 3 (Agentic UX, Thinking/Tool Timelines & Mini-IDE).
+> **Project Status:** Active Development — Phases 1, 1.5, 2, 3A (Agentic Loop, HITL Gates, Thinking/Tool Timelines & Web Tools), and 3B-1 (MCP Client & Custom Tools) implemented; next up: Phase 3B-2 (Mini-IDE / `SPEC-007`).
 
 ---
 
-## Key Planned Features
+## Getting Started / Developer Setup
+
+New contributors and testers should start with the **[Developer Setup Guide](docs/DEVELOPER_SETUP.md)**, which covers:
+
+* **Prerequisites & Verification:** JDK 17 (`JAVA_HOME`), Android SDK (`compileSdk 36.1`, `targetSdk 36`, `minSdk 26`), and the SHA-256-verified Gradle `9.3.1` wrapper (`./gradlew :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug --no-daemon`), plus Windows troubleshooting pointers.
+* **Termux & `.litertlm` Models:** Setting up Termux `RUN_COMMAND_SERVICE` (`allow-external-apps=true`), downloading or importing `.litertlm` models (with optional Android Keystore-encrypted Hugging Face PATs), and exporting models via SAF.
+* **Debug APKs vs Planned Production Signing:** CI builds (`cinchrt-*-debug.apk` from [`.github/workflows/release-debug-apk.yml`](.github/workflows/release-debug-apk.yml)) are **ephemeral-key debug APKs** for testing and development only—not production-signed releases. Reinstalling across different debug keystores replaces app-private `filesDir/models/`, so always **Export** installed models via SAF in the **Models** tab before upgrading debug APKs. Production releases are planned to use a maintainer-managed release keystore stored in GitHub Encrypted Secrets (`:androidApp:assembleRelease`).
+
+---
+
+## Key Features
 
 ### On-Device Inference & Model Management
-* **LiteRT Acceleration:** Hardware-accelerated local inference leveraging mobile **GPU and NPU** delegates.
-* **In-App Model Manager:** Browse, download, and manage quantized coding models directly inside the app, with full support for importing locally downloaded model bundles.
-* **Hybrid Fallbacks:** Local-first execution with planned support for routing complex tasks to remote/cloud models or external orchestrators.
+* **LiteRT Acceleration:** Hardware-accelerated local inference leveraging mobile **GPU and NPU** delegates (`Auto` defaults to `GPU -> NPU -> CPU` with automatic fallback).
+* **In-App Model Manager:** Browse, download, and manage quantized coding models directly inside the app, with Android SAF `.litertlm` import/export and Keystore-protected Hugging Face PATs.
+* **Hybrid Fallbacks (Planned — Phase 4):** Local-first execution with planned support for routing complex tasks to remote/cloud models or external orchestrators.
 
 ### Agentic Coding & Safety
-* **Tool Calling & MCP:** Planned support for the **Model Context Protocol (MCP)** alongside built-in coding tools, connectivity-aware **web search & URL retrieval** (`web_search`, `fetch_url`), and user-defined custom tools.
-* **Transparent Reasoning & Tool Traces:** Planned collapsible **thinking trace** accordions (via LiteRT-LM's `thought` channel) and inline **tool call timeline** cards inside chat.
+* **Tool Calling, MCP & Custom Tools:** Built-in coding tools, connectivity-aware **web search & URL retrieval** (`web_search`, `fetch_url`) with hardened IANA SSRF/DNS-pinning protections, **Model Context Protocol (MCP)** client support (Termux stdio + Streamable HTTP/SSE), and user-defined custom tools.
+* **Transparent Reasoning & Tool Traces:** Collapsible **thinking trace** accordions (via LiteRT-LM's `thought` channel + budget control) and inline **tool call timeline** cards inside chat.
 * **Human-in-the-Loop (HITL):** Configurable approval gates before the agent writes files, applies patches, fetches URLs, or executes shell commands.
 
 ### Workspace & Execution
@@ -36,8 +46,8 @@ When heavier reasoning or remote orchestration is needed, CinchRT is designed to
 * **Termux Integration:** Execute shell commands, build scripts, linters, and test suites on-device by bridging into Termux.
 
 ### Mobile-First, Adaptive UX
-* **Chat-First with Inline Diffs:** Conversational agent workflow featuring reviewable, inline diff previews for rapid accept/reject cycles.
-* **Backed by a Mini-IDE:** Drop seamlessly from chat into a lightweight file tree and code editor whenever you want manual control.
+* **Chat-First with Streaming Markdown & Inline Diffs:** Prefix-stable streaming Markdown (including GFM pipe tables) and reviewable inline diff previews for rapid accept/reject cycles.
+* **Backed by a Mini-IDE (Upcoming — Phase 3B-2 / `SPEC-007`):** Drop seamlessly from chat into a lightweight file tree and code editor whenever you want manual control.
 * **Adaptive Layouts:** Designed first for standard phones, with responsive layouts built to take advantage of foldables, tablets, and larger screens.
 
 ---
@@ -80,8 +90,9 @@ While CinchRT is intended to support a range of Android devices and LiteRT-compa
 
 ## Platform & Tech Stack
 
-* **Target OS:** Android (`minSdk 26`, `compileSdk/targetSdk 36`)
-* **Implementation Stack:** Kotlin Multiplatform (`:shared` pure-Kotlin core) + Native Android Jetpack Compose & Material 3 Adaptive (`:androidApp`) + LiteRT-LM Android SDK (`com.google.ai.edge.litertlm:litertlm-android`)
+* **Target OS:** Android (`minSdk 26`, `compileSdk 36.1`, `targetSdk 36`)
+* **Implementation Stack:** Kotlin Multiplatform (`:shared` pure-Kotlin core) + Native Android Jetpack Compose & Material 3 Adaptive (`:androidApp`) + LiteRT-LM Android SDK (`com.google.ai.edge.litertlm:litertlm-android` `0.19.1`)
+* **Build Toolchain:** JDK 17 + Gradle `9.3.1` wrapper (SHA-256 verified) + AGP `9.0.1` + Kotlin `2.3.10`
 * **Execution Environment:** Termux (`RUN_COMMAND_SERVICE` bridge for local shell, Git, build tools, and test runners) + Android SAF (`DocumentsProvider`)
 
 ---
@@ -98,22 +109,22 @@ While CinchRT is intended to support a range of Android devices and LiteRT-compa
 - [x] Build adaptive Chat & Benchmark harness with tool-call JSON conformance probes
 - [ ] Complete on-device Pixel Fold hardware benchmark pass (including experimental Gemma 4-26B)
 
-### Phase 1.5: Streaming Chat UX (`SPEC-002`)
+### Phase 1.5: Streaming Chat UX (`SPEC-002` & `SPEC-006`)
 - [x] Add zero-dependency prefix-stable streaming Markdown & monospace code block renderer
 - [x] Add ~50 ms token batching, pre-TTFT typing indicator, off-screen `"Streaming below"` pill, and per-message Copy button
-- [ ] Backlog polish: GFM Markdown tables (#6) and SAF `.litertlm` model export (#7)
+- [x] Backlog polish: GFM Markdown tables (`#6`), streaming SAF `.litertlm` model export (`#7`), and GPU-first `Auto` backend default (`#3`)
 
 ### Phase 2: Workspace & Termux Bridge (`SPEC-003`)
 - [x] Implement Termux POSIX + SAF local folder workspaces and local Git workflows (clone, status, diff, branch, commit)
 - [x] Build Termux `RUN_COMMAND_SERVICE` execution and test output capture bridge with Android 14+ nonce security
 - [x] Add core `list_files`, `read_file`, `search_files`, `apply_patch` (`dryRun` + atomic apply), `run_command`, `git_status`, and `git_diff` tools behind `:shared` `ToolRegistry`
 
-### Phase 3: Agentic UX, Reasoning Traces & Mini-IDE (Next)
-- [ ] Wire autonomous multi-step agent loop into Chat with inline diff previews and HITL approval gates
-- [ ] Add collapsible thinking trace accordions (LiteRT-LM `thought` channel + budget control) and inline tool call timeline cards (#11)
-- [ ] Add connectivity-aware web search and URL retrieval tools (`web_search`, `fetch_url`) (#10)
-- [ ] Implement backing mini-IDE (file explorer + code viewer/editor)
-- [ ] Add MCP client support and custom tool definitions
+### Phase 3: Agentic UX, Reasoning Traces, MCP & Mini-IDE
+- [x] Wire autonomous multi-step agent loop into Chat with inline diff previews and HITL approval gates (Phase 3A)
+- [x] Add collapsible thinking trace accordions (LiteRT-LM `thought` channel + budget control) and inline tool call timeline cards (`#11`, Phase 3A)
+- [x] Add connectivity-aware web search and URL retrieval tools (`web_search`, `fetch_url`) with hardened IANA SSRF & DNS-pinning protections (`#10`, `#16`, Phase 3A)
+- [x] Add MCP client support (Termux stdio + Streamable HTTP/SSE) and user-defined custom tool definitions (Phase 3B-1)
+- [ ] Implement backing mini-IDE (file explorer + code viewer/editor) (Phase 3B-2 / `SPEC-007`)
 
 ### Phase 4: Hybrid Cloud & Adaptive Polish
 - [ ] Add optional remote/cloud model fallbacks and orchestrator hooks

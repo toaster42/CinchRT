@@ -1,0 +1,67 @@
+{
+  "runId": "RUN-20261203-001",
+  "specPath": "factory/specs/SPEC-006-backlog-polish-security-docs.md",
+  "verifiedAtUtc": "2026-12-04T00:25:37Z",
+  "commands": [
+    {
+      "name": "typecheck",
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "exitCode": 0
+    },
+    {
+      "name": "lint",
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :androidApp:lintDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "exitCode": 0
+    },
+    {
+      "name": "build",
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "exitCode": 0
+    },
+    {
+      "name": "test",
+      "command": "$gradleBat = (Resolve-Path \"$env:USERPROFILE\\.gradle\\wrapper\\dists\\gradle-*-bin\\*\\gradle-*\\bin\\gradle.bat\" | Select-Object -First 1).Path; $env:GRADLE_USER_HOME = Join-Path $env:TEMP \"cinchrt-gradle-home\"; $env:ANDROID_USER_HOME = Join-Path $env:TEMP \"cinchrt-android-home\"; $env:GRADLE_RO_DEP_CACHE = \"$env:USERPROFILE\\.gradle\\caches\"; $env:JAVA_TOOL_OPTIONS = \"-Drobolectric.offline=true -Drobolectric.dependency.dir=$env:USERPROFILE\\.m2\\repository\\org\\robolectric\\android-all-instrumented\\14-robolectric-10818077-i7\"; & $gradleBat :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+      "exitCode": 0,
+      "summary": "406 total tests passed (0 failures, 0 errors, 0 skipped): :shared:jvmTest 174/174 across 35 suites; :androidApp:testDebugUnitTest 232/232 across 42 suites"
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "git diff gradle/ \"*.gradle.kts\" gradle/libs.versions.toml confirmed zero new Maven/Gradle dependencies; typecheck, :androidApp:lintDebug, :androidApp:assembleDebug, and :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun all exited 0 offline with 406/406 tests passing (174 shared + 232 androidApp)."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "BackendPolicy.Auto in shared/src/commonMain/kotlin/com/cinchrt/shared/model/DomainModels.kt defaults to listOf(GPU, NPU, CPU); ChatViewModel/ChatScreen display \"Auto (GPU -> NPU -> CPU)\". Verified by SmokeTest, BackendResolverTest[jvm] (6/6 passed), ChatSessionControllerTest, and ChatAndBenchmarkUiTest (5/5 passed)."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "MarkdownAst.kt adds TableAlignment and MarkdownBlock.Table; StreamingMarkdownParser.kt parses GFM pipe tables; MarkdownMessageContent.kt renders styled horizontally scrollable tables. Verified by StreamingMarkdownParserTest[jvm] (14/14 passed) and Robolectric MarkdownMessageContentTest (7/7 passed)."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "SafModelExporter.kt streams .litertlm bundles in 64 KB chunks on Dispatchers.IO with canonical path confinement, symlink rejection, progress reporting, and cooperative cancellation without mutating source files; ModelsScreen.kt/ModelsViewModel.kt expose CreateDocument SAF export with rememberSaveable pendingExportModelId and direct repository lookup. Verified by SafModelExporterTest (10/10 passed), ModelsExportUiTest (5/5 passed), and ModelsScreenExportCallbackTest (2/2 passed)."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "UrlSafetyValidator.kt enforces the IANA Global Unicast Only IPv4/IPv6 policy; OkHttpWebPageFetcher.kt pins Protocol.HTTP_1_1, disables cache and connection pooling, validates raw redirect Location authorities before HttpUrl.resolve, blocks mixed DNS answers, and verifies HopDnsPinState in both connectStart and connectionAcquired. Verified by UrlSafetyValidatorTest[jvm] (7/7 passed) and OkHttpWebPageFetcherTest (16/16 passed)."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "gradle/wrapper/gradle-wrapper.properties specifies distributionSha256Sum=b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06; .github/workflows/release-debug-apk.yml and docs/DEVELOPER_SETUP.md explicitly label cinchrt-*-debug.apk as an ephemeral-key non-production debug build and document the planned GitHub Encrypted Secrets signed release process."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": "docs/DEVELOPER_SETUP.md covers JDK 17, Android SDK 36.1, macOS/Linux/Windows build/lint/test commands, Windows troubleshooting, Termux RUN_COMMAND_SERVICE setup, .litertlm model download/HF token/SAF import/export, and debug vs signed release APK guidance, and is linked prominently from README.md alongside updated Phase 3 status."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}
