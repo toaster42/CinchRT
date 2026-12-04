@@ -261,7 +261,7 @@ class McpAndCustomToolsFlowUiTest {
 
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
-                composeRule.onAllNodesWithText("Backend: NPU").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
             }
 
             composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
@@ -479,7 +479,7 @@ class McpAndCustomToolsFlowUiTest {
             composeRule.mainClock.autoAdvance = false
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: NPU").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
             }
 
             composeRule.onNodeWithTag("chat_agent_mode_switch").performClick()

@@ -58,23 +58,23 @@ class ChatSessionControllerTest {
     @Test
     fun loadModelRecordsFallbackHistoryAndErrorStates() = runTest {
         val engine = FakeInferenceEngine()
-        engine.failBackend(HardwareBackend.NPU, "NPU_OFFLINE", "NPU delegate disabled")
+        engine.failBackend(HardwareBackend.GPU, "GPU_OFFLINE", "GPU delegate disabled")
         val controller = ChatSessionController(engine = engine, scope = this, clockMs = { 1000L })
 
         val result = controller.loadModel(loadRequest())
 
         assertTrue(result.isSuccess)
-        assertEquals(HardwareBackend.GPU, result.getOrThrow())
+        assertEquals(HardwareBackend.NPU, result.getOrThrow())
         val state = controller.uiState.value
         assertEquals("qwen-2.5-coder-3b-int4", state.loadedModelId)
-        assertEquals(HardwareBackend.GPU, state.activeBackend)
+        assertEquals(HardwareBackend.NPU, state.activeBackend)
         assertEquals(1, state.fallbackHistory.size)
-        assertEquals(HardwareBackend.NPU, state.fallbackHistory.single().backend)
-        assertEquals("NPU_OFFLINE", state.fallbackHistory.single().errorCode)
+        assertEquals(HardwareBackend.GPU, state.fallbackHistory.single().backend)
+        assertEquals("GPU_OFFLINE", state.fallbackHistory.single().errorCode)
         assertNull(state.errorMessage)
         assertFalse(state.isLoadingModel)
 
-        engine.failBackend(HardwareBackend.GPU, "GPU_ERR", "GPU out of shaders")
+        engine.failBackend(HardwareBackend.NPU, "NPU_ERR", "NPU delegate unavailable")
         engine.failBackend(HardwareBackend.CPU, "CPU_ERR", "Bad model header")
         val failureResult = controller.loadModel(loadRequest(modelId = "broken-model"))
 
@@ -95,10 +95,10 @@ class ChatSessionControllerTest {
                 ttftMs = 50L,
                 perTokenDelayMs = 25L,
                 prefillTokensOverride = 10,
-                peakMemoryByBackend = mapOf(HardwareBackend.GPU to 2850L)
+                peakMemoryByBackend = mapOf(HardwareBackend.NPU to 2850L)
             )
         )
-        engine.failBackend(HardwareBackend.NPU, "NPU_UNSUPPORTED", "No NPU")
+        engine.failBackend(HardwareBackend.GPU, "GPU_UNSUPPORTED", "No GPU")
 
         var clock = 10_000L
         val controller = ChatSessionController(
@@ -146,7 +146,7 @@ class ChatSessionControllerTest {
 
         val telemetry = assertNotNull(assistantTurn.telemetry)
         assertEquals(telemetry, finalState.latestTelemetry)
-        assertEquals(HardwareBackend.GPU, telemetry.activeBackend)
+        assertEquals(HardwareBackend.NPU, telemetry.activeBackend)
         assertEquals(1, telemetry.fallbackHistory.size)
         assertEquals(50L, telemetry.ttftMs)
         assertEquals(200.0, telemetry.prefillTokensPerSec)

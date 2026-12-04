@@ -1,6 +1,15 @@
 package com.cinchrt.shared.markdown
 
 /**
+ * Horizontal text alignment for a [MarkdownBlock.Table] column.
+ */
+enum class TableAlignment {
+    LEFT,
+    CENTER,
+    RIGHT
+}
+
+/**
  * Parsed representation of a Markdown message produced by [StreamingMarkdownParser].
  */
 data class MarkdownDocument(
@@ -44,6 +53,12 @@ sealed interface MarkdownBlock {
     ) : MarkdownBlock
 
     data object HorizontalRule : MarkdownBlock
+
+    data class Table(
+        val headers: List<List<MarkdownInline>>,
+        val alignments: List<TableAlignment>,
+        val rows: List<List<List<MarkdownInline>>>
+    ) : MarkdownBlock
 }
 
 /**

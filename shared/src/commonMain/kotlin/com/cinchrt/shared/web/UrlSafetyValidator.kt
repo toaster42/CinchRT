@@ -11,6 +11,13 @@ data class ValidatedHttpsUrl(
 
 /**
  * Pure-Kotlin SSRF-hardened validator for HTTPS URLs and resolved IPv4/IPv6 addresses.
+ *
+ * Enforces an explicit **Global Unicast Only** IP address policy aligned with the IANA
+ * IPv4 and IPv6 Special-Purpose Address Registries (RFC 6890, RFC 7526, RFC 9637): only
+ * globally routable public unicast IPv4/IPv6 addresses are permitted. All private, loopback,
+ * link-local, carrier-grade NAT, NAT64, discard-only, benchmarking, documentation, multicast,
+ * transition/tunneling (`2001::/32`, `2002::/16`, `192.88.99.0/24`), IPv4-mapped/compatible
+ * (`::ffff:0:0/96`, `::/96`), and non-`2000::/3` IPv6 addresses are rejected.
  */
 object UrlSafetyValidator {
 
@@ -169,7 +176,13 @@ object UrlSafetyValidator {
     }
 
     /**
-     * Returns true iff [bytes] is a 4-byte public, globally routable unicast IPv4 address.
+     * Returns true iff [bytes] is a 4-byte globally routable public unicast IPv4 address
+     * under the **Global Unicast Only** policy (IANA IPv4 Special-Purpose Address Registry,
+     * RFC 6890 / RFC 7526).
+     *
+     * Rejects `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`,
+     * `172.16.0.0/12`, `192.0.0.0/24`, `192.0.2.0/24`, `192.88.99.0/24`, `192.168.0.0/16`,
+     * `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, and `>= 224.0.0.0`.
      */
     fun isPublicIpv4(bytes: ByteArray): Boolean {
         if (bytes.size != 4) return false
@@ -186,6 +199,7 @@ object UrlSafetyValidator {
             b0 == 172 && b1 in 16..31 -> false                  // 172.16.0.0/12 (RFC 1918)
             b0 == 192 && b1 == 0 && b2 == 0 -> false            // 192.0.0.0/24 (IETF protocol)
             b0 == 192 && b1 == 0 && b2 == 2 -> false            // 192.0.2.0/24 (TEST-NET-1)
+            b0 == 192 && b1 == 88 && b2 == 99 -> false          // 192.88.99.0/24 (deprecated 6to4 relay anycast, RFC 7526)
             b0 == 192 && b1 == 168 -> false                     // 192.168.0.0/16 (RFC 1918)
             b0 == 198 && (b1 == 18 || b1 == 19) -> false        // 198.18.0.0/15 (benchmarking)
             b0 == 198 && b1 == 51 && b2 == 100 -> false         // 198.51.100.0/24 (TEST-NET-2)
@@ -196,46 +210,43 @@ object UrlSafetyValidator {
     }
 
     /**
-     * Returns true iff [bytes] is a 16-byte public IPv6 address (blocking unspecified,
-     * loopback, ULA `fc00::/7`, link-local `fe80::/10`, multicast `ff00::/8`, and
-     * IPv4-mapped/compatible addresses whose embedded IPv4 is non-public).
+     * Returns true iff [bytes] is a 16-byte globally routable public unicast IPv6 address
+     * under the **Global Unicast Only** policy (IANA IPv6 Special-Purpose Address Registry,
+     * RFC 6890 / RFC 9637).
+     *
+     * Requires `bytes` to reside in `2000::/3` (strictly rejecting `::/128`, `::1/128`,
+     * `::/96`, `::ffff:0:0/96`, `64:ff9b::/96`, `64:ff9b:1::/48`, `100::/64`, `5f00::/16`,
+     * `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`, and all unallocated/reserved space)
+     * and additionally excludes non-globally-reachable sub-ranges within `2000::/3`:
+     * `2001::/32`, `2001:2::/48`, `2001:3::/32`, `2001:4:112::/48`, `2001:10::/28`,
+     * `2001:20::/28`, `2001:db8::/32`, `2002::/16`, and `3fff::/20`.
      */
     fun isPublicIpv6(bytes: ByteArray): Boolean {
         if (bytes.size != 16) return false
 
-        val allZeroFirst12 = (0 until 12).all { bytes[it] == 0.toByte() }
-        val isUnspecified = allZeroFirst12 &&
-            bytes[12] == 0.toByte() &&
-            bytes[13] == 0.toByte() &&
-            bytes[14] == 0.toByte() &&
-            bytes[15] == 0.toByte()
-        if (isUnspecified) return false
-
-        val isLoopback = allZeroFirst12 &&
-            bytes[12] == 0.toByte() &&
-            bytes[13] == 0.toByte() &&
-            bytes[14] == 0.toByte() &&
-            bytes[15] == 1.toByte()
-        if (isLoopback) return false
-
         val b0 = bytes[0].toInt() and 0xFF
-        val b1 = bytes[1].toInt() and 0xFF
+        // Strictly enforce 2000::/3 global unicast (rejects ::/128, ::1/128, ::/96,
+        // ::ffff:0:0/96, 64:ff9b::/96, 64:ff9b:1::/48, 100::/64, 5f00::/16, fc00::/7,
+        // fe80::/10, fec0::/10, ff00::/8, and all unallocated/reserved prefixes).
+        if ((b0 and 0xE0) != 0x20) return false
 
-        if ((b0 and 0xFE) == 0xFC) return false                // fc00::/7 (ULA)
-        if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return false   // fe80::/10 (link-local)
-        if (b0 == 0xFF) return false                            // ff00::/8 (multicast)
+        val g0 = (b0 shl 8) or (bytes[1].toInt() and 0xFF)
+        val g1 = ((bytes[2].toInt() and 0xFF) shl 8) or (bytes[3].toInt() and 0xFF)
+        val g2 = ((bytes[4].toInt() and 0xFF) shl 8) or (bytes[5].toInt() and 0xFF)
 
-        // IPv4-mapped (::ffff:a.b.c.d) or IPv4-compatible (::a.b.c.d)
-        val allZeroFirst10 = (0 until 10).all { bytes[it] == 0.toByte() }
-        val isIpv4Mapped = allZeroFirst10 &&
-            (bytes[10].toInt() and 0xFF) == 0xFF &&
-            (bytes[11].toInt() and 0xFF) == 0xFF
-        if (isIpv4Mapped || allZeroFirst12) {
-            val ipv4 = byteArrayOf(bytes[12], bytes[13], bytes[14], bytes[15])
-            return isPublicIpv4(ipv4)
+        return when {
+            g0 == 0x2001 && g1 == 0x0000 -> false                      // 2001::/32 (Teredo)
+            g0 == 0x2001 && g1 == 0x0002 && g2 == 0x0000 -> false      // 2001:2::/48 (Benchmarking)
+            g0 == 0x2001 && g1 == 0x0003 -> false                      // 2001:3::/32 (AMT)
+            g0 == 0x2001 && g1 == 0x0004 && g2 == 0x0112 -> false      // 2001:4:112::/48 (AS112-v6)
+            g0 == 0x2001 && (g1 and 0xFFF0) == 0x0010 -> false         // 2001:10::/28 (ORCHID)
+            g0 == 0x2001 && (g1 and 0xFFF0) == 0x0020 -> false         // 2001:20::/28 (ORCHIDv2)
+            g0 == 0x2001 && g1 == 0x0DB8 -> false                      // 2001:db8::/32 (Documentation)
+            g0 == 0x2002 -> false                                      // 2002::/16 (6to4)
+            g0 == 0x3FFF && (g1 and 0xF000) == 0x0000 -> false         // 3fff::/20 (Documentation, RFC 9637)
+            g0 == 0x5F00 -> false                                      // 5f00::/16 (SRv6 SIDs)
+            else -> true
         }
-
-        return true
     }
 
     private fun parseOptionalPort(portSuffix: String): Int? {

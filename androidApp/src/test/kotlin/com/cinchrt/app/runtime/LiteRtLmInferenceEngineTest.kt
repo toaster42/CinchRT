@@ -288,7 +288,26 @@ class LiteRtLmInferenceEngineTest {
     }
 
     @Test
-    fun autoPolicyFallsBackFromNpuToGpuAndRecordsFallbackHistory() = runTest {
+    fun autoPolicySelectsGpuFirstWhenHealthy() = runTest {
+        val client = SpyLiteRtLmClient()
+        val engine = LiteRtLmInferenceEngine(
+            LiteRtLmBackendEngineFactory(
+                client = client,
+                memoryMonitor = FakeMemoryMonitor()
+            )
+        )
+
+        val result = engine.load(testRequest(policy = BackendPolicy.Auto()))
+        assertTrue(result.isSuccess)
+        assertEquals(HardwareBackend.GPU, result.getOrThrow())
+        assertEquals(HardwareBackend.GPU, engine.activeBackend)
+        assertTrue(engine.fallbackHistory.isEmpty())
+        assertEquals(1, client.openedConfigs.size)
+        assertTrue(client.openedConfigs.single().backend is LiteRtLmBackendSpec.Gpu)
+    }
+
+    @Test
+    fun autoPolicyFallsBackFromGpuToNpuAndRecordsFallbackHistory() = runTest {
         val client = SpyLiteRtLmClient(
             sessionFactory = { config ->
                 SpyLiteRtLmSession(
@@ -304,8 +323,8 @@ class LiteRtLmInferenceEngineTest {
                 )
             }
         )
-        client.failingBackends[LiteRtLmBackendSpec.Npu::class.java] =
-            EngineException("NPU_UNSUPPORTED", "Hexagon/Tensor NPU delegate unavailable")
+        client.failingBackends[LiteRtLmBackendSpec.Gpu::class.java] =
+            EngineException("GPU_UNSUPPORTED", "Vulkan/OpenCL GPU delegate unavailable")
 
         val engine = LiteRtLmInferenceEngine(
             LiteRtLmBackendEngineFactory(
@@ -316,11 +335,11 @@ class LiteRtLmInferenceEngineTest {
 
         val result = engine.load(testRequest(policy = BackendPolicy.Auto()))
         assertTrue(result.isSuccess)
-        assertEquals(HardwareBackend.GPU, result.getOrThrow())
-        assertEquals(HardwareBackend.GPU, engine.activeBackend)
+        assertEquals(HardwareBackend.NPU, result.getOrThrow())
+        assertEquals(HardwareBackend.NPU, engine.activeBackend)
         assertEquals(1, engine.fallbackHistory.size)
-        assertEquals(HardwareBackend.NPU, engine.fallbackHistory.single().backend)
-        assertEquals("NPU_UNSUPPORTED", engine.fallbackHistory.single().errorCode)
+        assertEquals(HardwareBackend.GPU, engine.fallbackHistory.single().backend)
+        assertEquals("GPU_UNSUPPORTED", engine.fallbackHistory.single().errorCode)
 
         val events = engine.generateStream("define x", GenerationConfig()).toList()
         val tokens = events.filterIsInstance<TokenStreamEvent.Token>()
@@ -328,7 +347,7 @@ class LiteRtLmInferenceEngineTest {
 
         assertEquals(listOf("val ", "x = 1"), tokens.map { it.text })
         assertEquals("val x = 1", completed.fullText)
-        assertEquals(HardwareBackend.GPU, completed.telemetry.activeBackend)
+        assertEquals(HardwareBackend.NPU, completed.telemetry.activeBackend)
         assertEquals(engine.fallbackHistory, completed.telemetry.fallbackHistory)
         assertEquals(42L, completed.telemetry.ttftMs)
         assertEquals(12, completed.telemetry.prefillTokens)
@@ -432,8 +451,8 @@ class LiteRtLmInferenceEngineTest {
     @Test
     fun sdkExceptionDuringOpenMapsToBackendUnavailableAndTriggersFallback() = runTest {
         val client = SpyLiteRtLmClient()
-        client.failingBackends[LiteRtLmBackendSpec.Npu::class.java] =
-            LiteRtLmSdkException("NPU delegate JNI init failed")
+        client.failingBackends[LiteRtLmBackendSpec.Gpu::class.java] =
+            LiteRtLmSdkException("GPU delegate JNI init failed")
 
         val engine = LiteRtLmInferenceEngine(
             LiteRtLmBackendEngineFactory(
@@ -444,9 +463,9 @@ class LiteRtLmInferenceEngineTest {
 
         val result = engine.load(testRequest(policy = BackendPolicy.Auto()))
         assertTrue(result.isSuccess)
-        assertEquals(HardwareBackend.GPU, result.getOrThrow())
-        assertEquals("NPU_UNAVAILABLE", engine.fallbackHistory.single().errorCode)
-        assertEquals("NPU delegate JNI init failed", engine.fallbackHistory.single().message)
+        assertEquals(HardwareBackend.NPU, result.getOrThrow())
+        assertEquals("GPU_UNAVAILABLE", engine.fallbackHistory.single().errorCode)
+        assertEquals("GPU delegate JNI init failed", engine.fallbackHistory.single().message)
     }
 
     @Test

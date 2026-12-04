@@ -375,7 +375,7 @@ private fun ChatRuntimeControlsBody(
         FilterChip(
             selected = uiState.backendMode is ChatBackendMode.Auto,
             onClick = { callbacks.onSelectBackendMode(ChatBackendMode.Auto) },
-            label = { Text("Auto (NPU -> GPU -> CPU)") },
+            label = { Text(ChatBackendMode.Auto.label()) },
         )
         HardwareBackend.entries.forEach { backend ->
             FilterChip(

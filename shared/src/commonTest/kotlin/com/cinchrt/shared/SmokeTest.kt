@@ -71,7 +71,12 @@ class SmokeTest {
         assertEquals(0.5f, progress.progressFraction)
         assertEquals(progress, json.decodeFromString<DownloadProgress>(json.encodeToString(progress)))
 
-        val policy: BackendPolicy = BackendPolicy.Auto()
+        val autoPolicy = BackendPolicy.Auto()
+        assertEquals(
+            listOf(HardwareBackend.GPU, HardwareBackend.NPU, HardwareBackend.CPU),
+            autoPolicy.order
+        )
+        val policy: BackendPolicy = autoPolicy
         assertEquals(policy, json.decodeFromString<BackendPolicy>(json.encodeToString(policy)))
         assertEquals(RamCompatibility.RECOMMENDED, RamCompatibility.valueOf("RECOMMENDED"))
 

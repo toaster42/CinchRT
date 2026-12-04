@@ -42,7 +42,7 @@ sealed interface ChatBackendMode {
     }
 
     fun label(): String = when (this) {
-        Auto -> "Auto (NPU -> GPU -> CPU)"
+        Auto -> "Auto (GPU -> NPU -> CPU)"
         is Pinned -> "${backend.name} (Pinned)"
     }
 }

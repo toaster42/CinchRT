@@ -21,9 +21,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -240,5 +242,196 @@ class MarkdownMessageContentTest {
             composeRule.onAllNodesWithTag("markdown_code_fence_language").fetchSemanticsNodes().size,
         )
         composeRule.onNodeWithText("plain code line").assertIsDisplayed()
+    }
+
+    @Test
+    fun rendersGfmTableWithAlignmentsAndInlineFormattingWithoutLaunchingLinks() {
+        val markdown = """
+            | Feature | Status | Score |
+            | :--- | :---: | ---: |
+            | **Streaming** | `ok` | 98 |
+            | ~~Old~~ Mode | [Docs](https://example.com/table) | 100 |
+        """.trimIndent()
+
+        composeRule.setContent {
+            CinchRtTheme {
+                MarkdownMessageContent(
+                    markdown = markdown,
+                    textColor = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("markdown_table").assertIsDisplayed()
+        composeRule.onNodeWithText("Feature").assertIsDisplayed()
+        composeRule.onNodeWithText("Status").assertIsDisplayed()
+        composeRule.onNodeWithText("Score").assertIsDisplayed()
+        composeRule.onNodeWithText("98").assertIsDisplayed()
+        composeRule.onNodeWithText("100").assertIsDisplayed()
+
+        val featureLayouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("Feature")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                action(featureLayouts)
+            }
+        assertEquals(TextAlign.Start, featureLayouts.single().layoutInput.style.textAlign)
+
+        val statusLayouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("Status")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                action(statusLayouts)
+            }
+        assertEquals(TextAlign.Center, statusLayouts.single().layoutInput.style.textAlign)
+
+        val scoreLayouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("Score")
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                action(scoreLayouts)
+            }
+        assertEquals(TextAlign.End, scoreLayouts.single().layoutInput.style.textAlign)
+
+        val streamingNode = composeRule.onNodeWithText("Streaming").assertIsDisplayed()
+        val streamingAnnotated = streamingNode.fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+        assertTrue(
+            "Expected bold span in table cell",
+            streamingAnnotated.spanStyles.any {
+                streamingAnnotated.text.substring(it.start, it.end) == "Streaming" &&
+                    it.item.fontWeight == FontWeight.Bold
+            },
+        )
+
+        val codeNode = composeRule.onNodeWithText("ok").assertIsDisplayed()
+        val codeAnnotated = codeNode.fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+        assertTrue(
+            "Expected monospace span on inline code in table cell",
+            codeAnnotated.spanStyles.any {
+                codeAnnotated.text.substring(it.start, it.end) == "ok" &&
+                    it.item.fontFamily == FontFamily.Monospace
+            },
+        )
+
+        val strikeNode = composeRule.onNodeWithText("Old Mode").assertIsDisplayed()
+        val strikeAnnotated = strikeNode.fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+        assertTrue(
+            "Expected strikethrough span in table cell",
+            strikeAnnotated.spanStyles.any {
+                strikeAnnotated.text.substring(it.start, it.end) == "Old" &&
+                    it.item.textDecoration == TextDecoration.LineThrough
+            },
+        )
+
+        val linkNode = composeRule.onNodeWithText("Docs").assertIsDisplayed()
+        val linkAnnotated = linkNode.fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+        assertTrue(
+            "Expected underlined link span in table cell",
+            linkAnnotated.spanStyles.any {
+                linkAnnotated.text.substring(it.start, it.end) == "Docs" &&
+                    it.item.textDecoration == TextDecoration.Underline
+            },
+        )
+        assertNull(linkNode.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick))
+        linkNode.performClick()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    @Test
+    fun rendersWideGfmTableWithHorizontalScrolling() {
+        // Exceed 240.dp + scroll delta even under Robolectric's 1px/char ShadowPaint metrics.
+        val col1 = "ColumnAlpha_" + "a".repeat(120)
+        val col2 = "ColumnBeta_" + "b".repeat(120)
+        val col3 = "ColumnGamma_" + "c".repeat(120)
+        val col4 = "ColumnDelta_" + "d".repeat(120)
+        val col5 = "ColumnEpsilon_" + "e".repeat(120)
+        val markdown = """
+            | Header One | Header Two | Header Three | Header Four | Header Five |
+            | :--- | :--- | :---: | ---: | :--- |
+            | $col1 | $col2 | $col3 | $col4 | $col5 |
+        """.trimIndent()
+
+        composeRule.setContent {
+            CinchRtTheme {
+                Box(modifier = Modifier.width(240.dp)) {
+                    MarkdownMessageContent(
+                        markdown = markdown,
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("markdown_table").assertIsDisplayed()
+        composeRule.onNodeWithText("Header One").assertIsDisplayed()
+
+        val scrollNode = composeRule.onNode(hasScrollAction())
+        val scrollAxis = scrollNode.fetchSemanticsNode()
+            .config
+            .getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
+        assertTrue(
+            "Expected horizontal scroll range > 0 for wide table",
+            scrollAxis != null && scrollAxis.maxValue() > 0f,
+        )
+
+        scrollNode.performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy ->
+            scrollBy(120f, 0f)
+        }
+        composeRule.waitForIdle()
+        val updatedAxis = scrollNode.fetchSemanticsNode()
+            .config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue("Expected horizontal scroll offset to advance", updatedAxis.value() > 0f)
+    }
+
+    @Test
+    fun transitionsFromPartialStreamingPrefixToRenderedTable() {
+        var markdown by mutableStateOf("| Model | Quant | Latency |")
+
+        composeRule.setContent {
+            CinchRtTheme {
+                MarkdownMessageContent(
+                    markdown = markdown,
+                    textColor = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithTag("markdown_table").fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithText("| Model | Quant | Latency |").assertIsDisplayed()
+
+        markdown = """
+            | Model | Quant | Latency |
+            | :--- | :---: | ---: |
+        """.trimIndent()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("markdown_table").assertIsDisplayed()
+        composeRule.onNodeWithText("Model").assertIsDisplayed()
+        composeRule.onNodeWithText("Quant").assertIsDisplayed()
+        composeRule.onNodeWithText("Latency").assertIsDisplayed()
+
+        markdown = """
+            | Model | Quant | Latency |
+            | :--- | :---: | ---: |
+            | Gemma 3 | Q4_K_M | 42 ms |
+            | Qwen 2.5 | Q8_0
+        """.trimIndent()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("markdown_table").assertIsDisplayed()
+        composeRule.onNodeWithText("Gemma 3").assertIsDisplayed()
+        composeRule.onNodeWithText("Q4_K_M").assertIsDisplayed()
+        composeRule.onNodeWithText("42 ms").assertIsDisplayed()
+        composeRule.onNodeWithText("Qwen 2.5").assertIsDisplayed()
+        composeRule.onNodeWithText("Q8_0").assertIsDisplayed()
     }
 }

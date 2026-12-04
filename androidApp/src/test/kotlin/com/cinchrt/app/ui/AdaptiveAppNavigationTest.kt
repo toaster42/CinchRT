@@ -170,7 +170,7 @@ class AdaptiveAppNavigationTest {
 
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
-                composeRule.onAllNodesWithText("Backend: NPU").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
             }
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Explain tailrec")
@@ -185,7 +185,7 @@ class AdaptiveAppNavigationTest {
             composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("chat_telemetry_banner").assertIsDisplayed()
-            composeRule.onNodeWithText("Backend: NPU").assertIsDisplayed()
+            composeRule.onNodeWithText("Backend: GPU").assertIsDisplayed()
             composeRule.onNodeWithText("Explain tailrec").assertIsDisplayed()
             composeRule.onNodeWithText("Hello from CinchRT.").assertIsDisplayed()
         }

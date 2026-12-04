@@ -308,7 +308,7 @@ class AgenticChatFlowUiTest {
 
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: NPU").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
             }
 
             // Enable Agent Mode & verify offline badge.
@@ -426,7 +426,7 @@ class AgenticChatFlowUiTest {
 
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: NPU").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
             }
 
             composeRule.onNodeWithTag("chat_agent_mode_switch").performClick()
@@ -476,7 +476,7 @@ class AgenticChatFlowUiTest {
 
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: NPU").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
             }
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Analyze AST")

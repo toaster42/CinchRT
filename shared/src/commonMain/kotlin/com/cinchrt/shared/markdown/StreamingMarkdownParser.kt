@@ -118,12 +118,19 @@ object StreamingMarkdownParser {
                 continue
             }
 
+            val parsedTable = tryParseTable(lines, i)
+            if (parsedTable != null) {
+                blocks.add(parsedTable.table)
+                i = parsedTable.nextLineIndex
+                continue
+            }
+
             val paragraphLines = ArrayList<String>()
             paragraphLines.add(line)
             i++
             while (i < lines.size) {
                 val next = lines[i]
-                if (next.isBlank() || isBlockStarter(next)) break
+                if (next.isBlank() || isBlockStarter(next) || canStartTableAt(lines, i)) break
                 paragraphLines.add(next)
                 i++
             }
@@ -336,6 +343,153 @@ object StreamingMarkdownParser {
 
         val number = line.substring(pos, digitEnd).toIntOrNull() ?: return null
         return ParsedOrderedItem(number, line.substring(digitEnd + 2))
+    }
+
+    private data class ParsedTable(
+        val table: MarkdownBlock.Table,
+        val nextLineIndex: Int
+    )
+
+    private fun canStartTableAt(lines: List<String>, index: Int): Boolean {
+        return parseTableHeaderAndAlignments(lines, index) != null
+    }
+
+    private fun parseTableHeaderAndAlignments(
+        lines: List<String>,
+        startIndex: Int
+    ): Pair<List<String>, List<TableAlignment>>? {
+        if (startIndex + 1 >= lines.size) return null
+        val headerLine = lines[startIndex]
+        if (headerLine.isBlank() || isBlockStarter(headerLine)) return null
+        val headerCells = splitPipeRow(headerLine) ?: return null
+        if (headerCells.isEmpty()) return null
+        val alignments = parseDelimiterRow(lines[startIndex + 1], headerCells.size) ?: return null
+        return headerCells to alignments
+    }
+
+    private fun tryParseTable(lines: List<String>, startIndex: Int): ParsedTable? {
+        val (headerCells, alignments) = parseTableHeaderAndAlignments(lines, startIndex) ?: return null
+        val columnCount = headerCells.size
+        val headers = headerCells.map { parseInlines(it) }
+        val rows = ArrayList<List<List<MarkdownInline>>>()
+
+        var rowIdx = startIndex + 2
+        while (rowIdx < lines.size) {
+            val rowLine = lines[rowIdx]
+            if (rowLine.isBlank() || isBlockStarter(rowLine)) break
+            val rawCells = splitPipeRow(rowLine) ?: break
+            val normalizedRow = ArrayList<List<MarkdownInline>>(columnCount)
+            for (col in 0 until columnCount) {
+                if (col < rawCells.size) {
+                    normalizedRow.add(parseInlines(rawCells[col]))
+                } else {
+                    normalizedRow.add(emptyList())
+                }
+            }
+            rows.add(normalizedRow)
+            rowIdx++
+        }
+
+        return ParsedTable(
+            table = MarkdownBlock.Table(
+                headers = headers,
+                alignments = alignments,
+                rows = rows
+            ),
+            nextLineIndex = rowIdx
+        )
+    }
+
+    private fun parseDelimiterRow(line: String, expectedColumns: Int): List<TableAlignment>? {
+        if (expectedColumns <= 0 || isBlockStarter(line)) return null
+        val cells = splitPipeRow(line) ?: return null
+        if (cells.size != expectedColumns) return null
+        val alignments = ArrayList<TableAlignment>(cells.size)
+        for (cell in cells) {
+            val alignment = parseDelimiterCell(cell) ?: return null
+            alignments.add(alignment)
+        }
+        return alignments
+    }
+
+    private fun parseDelimiterCell(cell: String): TableAlignment? {
+        if (cell.isEmpty()) return null
+        var start = 0
+        var end = cell.length
+        val hasLeftColon = cell[start] == ':'
+        if (hasLeftColon) start++
+        val hasRightColon = start < end && cell[end - 1] == ':'
+        if (hasRightColon) end--
+        if (start >= end) return null
+        for (idx in start until end) {
+            if (cell[idx] != '-') return null
+        }
+        return when {
+            hasLeftColon && hasRightColon -> TableAlignment.CENTER
+            hasRightColon -> TableAlignment.RIGHT
+            else -> TableAlignment.LEFT
+        }
+    }
+
+    private fun splitPipeRow(line: String): List<String>? {
+        if ('|' !in line) return null
+
+        val nextBacktickRun = if ('`' in line) buildNextBacktickRun(line) else emptyMap()
+        val pipeIndices = ArrayList<Int>()
+        var pos = 0
+        while (pos < line.length) {
+            val ch = line[pos]
+            if (ch == '\\' && pos + 1 < line.length && isEscapablePunctuation(line[pos + 1])) {
+                pos += 2
+                continue
+            }
+            if (ch == '`') {
+                val runStart = pos
+                while (pos < line.length && line[pos] == '`') {
+                    pos++
+                }
+                val tickCount = pos - runStart
+                val closeStart = nextBacktickRun[runStart]
+                if (closeStart != null) {
+                    pos = closeStart + tickCount
+                }
+                continue
+            }
+            if (ch == '|') {
+                pipeIndices.add(pos)
+            }
+            pos++
+        }
+
+        if (pipeIndices.isEmpty()) return null
+
+        var firstNonSpace = 0
+        while (firstNonSpace < line.length && line[firstNonSpace].isWhitespace()) {
+            firstNonSpace++
+        }
+        var lastNonSpace = line.length - 1
+        while (lastNonSpace > firstNonSpace && line[lastNonSpace].isWhitespace()) {
+            lastNonSpace--
+        }
+
+        val hasLeadingPipe = pipeIndices.first() == firstNonSpace
+        val firstInternalPipeIdx = if (hasLeadingPipe) 1 else 0
+        val contentStart = if (hasLeadingPipe) firstNonSpace + 1 else firstNonSpace
+
+        val hasTrailingPipe =
+            pipeIndices.last() == lastNonSpace && pipeIndices.size - 1 >= firstInternalPipeIdx
+        val lastInternalPipeExclusive = if (hasTrailingPipe) pipeIndices.size - 1 else pipeIndices.size
+        val contentEnd = if (hasTrailingPipe) lastNonSpace else lastNonSpace + 1
+
+        val cells = ArrayList<String>(lastInternalPipeExclusive - firstInternalPipeIdx + 1)
+        var segmentStart = contentStart
+        for (idx in firstInternalPipeIdx until lastInternalPipeExclusive) {
+            val pipePos = pipeIndices[idx]
+            cells.add(line.substring(segmentStart, pipePos).trim())
+            segmentStart = pipePos + 1
+        }
+        cells.add(line.substring(segmentStart, contentEnd).trim())
+        return cells
     }
 
     private class FailedScanBounds {

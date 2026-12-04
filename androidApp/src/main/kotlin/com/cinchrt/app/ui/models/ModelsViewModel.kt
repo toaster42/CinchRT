@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinchrt.app.models.HfTokenStore
 import com.cinchrt.app.models.ModelDownloadManager
+import com.cinchrt.app.models.ModelExportProgress
 import com.cinchrt.app.models.ModelStorageUsage
+import com.cinchrt.app.models.SafModelExporter
 import com.cinchrt.app.models.SafModelImporter
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
 import com.cinchrt.app.storage.InstalledModelsRepository
@@ -50,6 +52,8 @@ data class ModelsUiState(
     val hasHfToken: Boolean = false,
     val maskedHfToken: String? = null,
     val isImporting: Boolean = false,
+    val exportingModelId: String? = null,
+    val exportProgress: ModelExportProgress? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val pendingHighRamEntry: ModelCatalogEntry? = null,
@@ -63,6 +67,8 @@ private data class ModelsLocalState(
     val hasHfToken: Boolean = false,
     val maskedHfToken: String? = null,
     val isImporting: Boolean = false,
+    val exportingModelId: String? = null,
+    val exportProgress: ModelExportProgress? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val pendingHighRamEntry: ModelCatalogEntry? = null,
@@ -73,9 +79,10 @@ class ModelsViewModel(
     private val ramClassifier: RamCompatibilityClassifier,
     private val memoryMonitor: DeviceMemoryMonitor,
     private val hfTokenStore: HfTokenStore,
-    installedModelsRepository: InstalledModelsRepository,
+    private val installedModelsRepository: InstalledModelsRepository,
     private val modelDownloadManager: ModelDownloadManager,
     private val safModelImporter: SafModelImporter,
+    private val safModelExporter: SafModelExporter? = null,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(
@@ -149,6 +156,8 @@ class ModelsViewModel(
             hasHfToken = local.hasHfToken,
             maskedHfToken = local.maskedHfToken,
             isImporting = local.isImporting,
+            exportingModelId = local.exportingModelId,
+            exportProgress = local.exportProgress,
             statusMessage = local.statusMessage,
             errorMessage = local.errorMessage,
             pendingHighRamEntry = local.pendingHighRamEntry,
@@ -421,6 +430,90 @@ class ModelsViewModel(
                         )
                     }
                 },
+            )
+        }
+    }
+
+    fun exportInstalledModel(modelId: String, targetUri: Uri) {
+        if (localState.value.exportingModelId != null) return
+        val record = installedModelsRepository.getById(modelId)
+        if (record == null) {
+            localState.update {
+                it.copy(
+                    statusMessage = null,
+                    errorMessage = "Model '$modelId' is no longer available for export.",
+                )
+            }
+            return
+        }
+        val exporter = safModelExporter
+        if (exporter == null) {
+            localState.update {
+                it.copy(
+                    statusMessage = null,
+                    errorMessage = "Model export is unavailable in this configuration.",
+                )
+            }
+            return
+        }
+        localState.update {
+            it.copy(
+                exportingModelId = modelId,
+                exportProgress = ModelExportProgress(
+                    modelId = modelId,
+                    bytesWritten = 0L,
+                    totalBytes = record.fileSizeBytes.coerceAtLeast(0L),
+                ),
+                statusMessage = null,
+                errorMessage = null,
+            )
+        }
+        viewModelScope.launch {
+            val result = try {
+                exporter.exportModel(record, targetUri) { progress ->
+                    localState.update { it.copy(exportProgress = progress) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                localState.update {
+                    it.copy(
+                        exportingModelId = null,
+                        exportProgress = null,
+                    )
+                }
+                throw e
+            }
+            result.fold(
+                onSuccess = { res ->
+                    localState.update {
+                        it.copy(
+                            exportingModelId = null,
+                            exportProgress = null,
+                            statusMessage = "Exported '${record.displayName}' (${formatBytes(res.bytesWritten)}).",
+                            errorMessage = null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update {
+                        it.copy(
+                            exportingModelId = null,
+                            exportProgress = null,
+                            statusMessage = null,
+                            errorMessage = hfTokenStore.redactSecrets(
+                                err.message ?: "Failed to export '${record.displayName}'.",
+                            ),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun reportExportFailure(message: String) {
+        localState.update {
+            it.copy(
+                statusMessage = null,
+                errorMessage = hfTokenStore.redactSecrets(message),
             )
         }
     }
