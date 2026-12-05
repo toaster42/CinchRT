@@ -188,6 +188,21 @@ class ChatViewModel(
         localControls.update { it.copy(composerText = text) }
     }
 
+    fun prefillComposerFromEditor(prompt: String) {
+        if (prompt.isBlank()) return
+        localControls.update { current ->
+            val updatedComposer = if (current.composerText.isBlank()) {
+                prompt
+            } else {
+                "${current.composerText.trimEnd()}\n\n$prompt"
+            }
+            current.copy(
+                composerText = updatedComposer,
+                localErrorMessage = null,
+            )
+        }
+    }
+
     fun updateTemperature(temperature: Float) {
         val current = chatSessionController.uiState.value.generationConfig
         chatSessionController.updateGenerationConfig(

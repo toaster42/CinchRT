@@ -126,6 +126,14 @@ fun CinchRtApp(
                     viewModel = chatViewModel,
                     isExpanded = isExpanded,
                     onOpenToolsModal = { showToolsModal = true },
+                    onOpenFileInEditor = { path, line ->
+                        workspaceViewModel.openFileInEditor(
+                            relativePath = path,
+                            targetLine = line,
+                            switchToEditorTab = true,
+                        )
+                        currentDestination = CinchRtDestination.WORKSPACE
+                    },
                     modifier = contentModifier,
                 )
 
@@ -139,6 +147,10 @@ fun CinchRtApp(
                     viewModel = workspaceViewModel,
                     isExpanded = isExpanded,
                     onOpenToolsModal = { showToolsModal = true },
+                    onAskChatFromEditor = { prompt ->
+                        chatViewModel.prefillComposerFromEditor(prompt)
+                        currentDestination = CinchRtDestination.CHAT
+                    },
                     modifier = contentModifier,
                 )
             }

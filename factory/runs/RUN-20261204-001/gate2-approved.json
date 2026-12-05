@@ -1,0 +1,6 @@
+{
+  "runId": "RUN-20261204-001",
+  "approvedAtUtc": "2026-12-05T00:42:39Z",
+  "approvedBy": "user",
+  "deliveryAction": "push_branch_and_open_pr"
+}

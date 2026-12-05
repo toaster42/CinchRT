@@ -41,10 +41,20 @@ import com.cinchrt.shared.agent.ToolApprovalState
 import com.cinchrt.shared.agent.ToolCallStatus
 import com.cinchrt.shared.agent.ToolCallTrace
 import com.cinchrt.shared.agent.ToolRiskTier
+import com.cinchrt.shared.workspace.WorkspacePathConfiner
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 private val prettyJson = Json { prettyPrint = true }
+private val fileEditorToolNames = setOf("read_file", "apply_patch")
+
+private data class EditorTarget(
+    val path: String,
+    val line: Int?,
+)
 
 /**
  * Displays a single ordered tool-call timeline card with risk tier, approval/status badges,
@@ -57,9 +67,17 @@ fun ToolCallTimelineCard(
     onApprove: (String) -> Unit,
     onReject: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenInEditor: ((path: String, line: Int?) -> Unit)? = null,
 ) {
     var detailsExpanded by remember(trace.id) { mutableStateOf(false) }
     val formattedArgs = remember(trace.argumentsJson) { formatToolArgumentsJson(trace.argumentsJson) }
+    val editorTarget = remember(trace.diffPreview, trace.toolName, trace.argumentsJson, onOpenInEditor) {
+        if (trace.diffPreview == null && onOpenInEditor != null) {
+            extractEditorTargetFromArguments(trace.toolName, trace.argumentsJson)
+        } else {
+            null
+        }
+    }
     val isPendingApproval = trace.status == ToolCallStatus.PENDING_APPROVAL
     val isFinished = trace.status == ToolCallStatus.SUCCEEDED || trace.status == ToolCallStatus.FAILED
 
@@ -141,6 +159,13 @@ fun ToolCallTimelineCard(
                             modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
+                    if (editorTarget != null && onOpenInEditor != null) {
+                        OpenInEditorButton(
+                            callId = trace.id,
+                            onClick = { onOpenInEditor(editorTarget.path, editorTarget.line) },
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    }
                 }
 
                 IconButton(
@@ -172,6 +197,7 @@ fun ToolCallTimelineCard(
                         showApprovalActions = isPendingApproval,
                         onApprove = { onApprove(trace.id) },
                         onReject = { onReject(trace.id) },
+                        onOpenInEditor = onOpenInEditor,
                     )
                 }
             } else if (isPendingApproval) {
@@ -332,6 +358,24 @@ private fun MonospaceDetailBlock(
             }
         }
     }
+}
+
+private fun extractEditorTargetFromArguments(
+    toolName: String,
+    argumentsJson: String,
+): EditorTarget? {
+    if (toolName !in fileEditorToolNames) return null
+    val trimmed = argumentsJson.trim()
+    if (trimmed.isEmpty()) return null
+    val jsonObject = runCatching {
+        Json.parseToJsonElement(trimmed) as? JsonObject
+    }.getOrNull() ?: return null
+    val rawPath = (jsonObject["path"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        ?: return null
+    val normalizedPath = WorkspacePathConfiner.normalizeRelativePath(rawPath, allowRoot = false)
+        .getOrNull() ?: return null
+    val startLine = (jsonObject["startLine"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 1 }
+    return EditorTarget(path = normalizedPath, line = startLine)
 }
 
 private fun formatToolArgumentsJson(rawJson: String): String {

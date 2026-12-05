@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -80,9 +81,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinchrt.app.termux.TermuxCommandBridge
+import com.cinchrt.app.ui.editor.CodeEditorPane
+import com.cinchrt.app.ui.editor.NewFileDialog
 import com.cinchrt.app.workspace.CommandHistoryEntry
 import com.cinchrt.shared.execution.CommandExecutionResult
 import com.cinchrt.shared.execution.TermuxEnvironmentStatus
@@ -100,6 +105,7 @@ fun WorkspaceScreen(
     isExpanded: Boolean,
     modifier: Modifier = Modifier,
     onOpenToolsModal: () -> Unit = {},
+    onAskChatFromEditor: ((String) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -108,6 +114,7 @@ fun WorkspaceScreen(
     var showGitPatDialog by rememberSaveable { mutableStateOf(false) }
     var showCommitDialog by rememberSaveable { mutableStateOf(false) }
     var showBranchDialog by rememberSaveable { mutableStateOf(false) }
+    var showNewFileDialog by rememberSaveable { mutableStateOf(false) }
     var setupCommandCopied by rememberSaveable { mutableStateOf(false) }
 
     val requestRunCommandPermissionLauncher = rememberLauncherForActivityResult(
@@ -181,6 +188,17 @@ fun WorkspaceScreen(
         )
     }
 
+    if (showNewFileDialog) {
+        NewFileDialog(
+            initialDirectory = uiState.currentBrowsePath,
+            onCreateFile = { path ->
+                viewModel.createNewFileInEditor(path)
+                showNewFileDialog = false
+            },
+            onDismiss = { showNewFileDialog = false },
+        )
+    }
+
     val onCopySetupCommand: () -> Unit = {
         context.getSystemService(ClipboardManager::class.java)
             ?.setPrimaryClip(
@@ -244,6 +262,21 @@ fun WorkspaceScreen(
                         onOpenToolsModal = onOpenToolsModal,
                     )
                 }
+                if (uiState.selectedInspectorTab == WorkspaceInspectorTab.EDITOR) {
+                    item {
+                        WorkspaceFilesCard(
+                            uiState = uiState,
+                            selectedPath = uiState.editorState.activeTabPath,
+                            onRefreshFiles = { viewModel.loadFiles() },
+                            onNavigateUp = viewModel::navigateUpDirectory,
+                            onOpenDirectory = { path -> viewModel.loadFiles(path) },
+                            onFileClick = { path ->
+                                viewModel.openFileInEditor(path, switchToEditorTab = true)
+                            },
+                            onNewFileClick = { showNewFileDialog = true },
+                        )
+                    }
+                }
                 item {
                     GitWorkflowCard(
                         activeWorkspace = uiState.activeWorkspace,
@@ -269,18 +302,34 @@ fun WorkspaceScreen(
                     selectedTab = uiState.selectedInspectorTab,
                     onSelectTab = viewModel::selectInspectorTab,
                 )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                if (uiState.selectedInspectorTab == WorkspaceInspectorTab.EDITOR) {
                     InspectorTabBody(
                         uiState = uiState,
                         viewModel = viewModel,
+                        isExpanded = true,
+                        onNewFileClick = { showNewFileDialog = true },
+                        onAskChatFromEditor = onAskChatFromEditor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        InspectorTabBody(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            isExpanded = true,
+                            onNewFileClick = { showNewFileDialog = true },
+                            onAskChatFromEditor = onAskChatFromEditor,
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
                 }
             }
         }
@@ -348,6 +397,9 @@ fun WorkspaceScreen(
                 InspectorTabBody(
                     uiState = uiState,
                     viewModel = viewModel,
+                    isExpanded = false,
+                    onNewFileClick = { showNewFileDialog = true },
+                    onAskChatFromEditor = onAskChatFromEditor,
                 )
             }
         }
@@ -920,7 +972,14 @@ private fun InspectorTabRow(
             Tab(
                 selected = selectedTab == tab,
                 onClick = { onSelectTab(tab) },
-                text = { Text(tab.label) },
+                text = {
+                    Text(
+                        text = tab.label,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                },
                 modifier = Modifier.testTag(tab.testTag),
             )
         }
@@ -931,6 +990,10 @@ private fun InspectorTabRow(
 private fun InspectorTabBody(
     uiState: WorkspaceUiState,
     viewModel: WorkspaceViewModel,
+    isExpanded: Boolean,
+    onNewFileClick: () -> Unit,
+    onAskChatFromEditor: ((String) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     when (uiState.selectedInspectorTab) {
         WorkspaceInspectorTab.FILES_AND_SEARCH -> FilesAndSearchPanel(
@@ -938,11 +1001,54 @@ private fun InspectorTabBody(
             onRefreshFiles = { viewModel.loadFiles() },
             onNavigateUp = viewModel::navigateUpDirectory,
             onOpenDirectory = { path -> viewModel.loadFiles(path) },
-            onReadFile = { path -> viewModel.readFile(path) },
+            onFileClick = { path ->
+                viewModel.openFileFromExplorer(path, switchToEditor = !isExpanded)
+            },
+            onOpenFileInEditor = { path ->
+                viewModel.openFileInEditor(path, switchToEditorTab = true)
+            },
+            onNewFileClick = onNewFileClick,
             onOpenInPatchTool = viewModel::openSelectedFileInPatchTool,
             onSearchQueryChange = viewModel::updateSearchQuery,
             onToggleRegex = viewModel::setSearchRegex,
             onSearch = viewModel::searchWorkspace,
+        )
+
+        WorkspaceInspectorTab.EDITOR -> CodeEditorPane(
+            editorState = uiState.editorState,
+            onSelectTab = viewModel::selectEditorTab,
+            onRequestCloseTab = viewModel::requestCloseEditorTab,
+            onContentChange = viewModel::updateEditorContent,
+            onCursorLineChange = viewModel::updateEditorCursorLine,
+            onSave = viewModel::saveActiveEditorFile,
+            onUndo = viewModel::undoEditor,
+            onRedo = viewModel::redoEditor,
+            onToggleFind = { viewModel.toggleEditorFind() },
+            onFindQueryChange = { query -> viewModel.updateEditorFindQuery(query) },
+            onFindMatchCaseChange = { matchCase ->
+                viewModel.updateEditorFindQuery(uiState.editorState.findState.query, matchCase)
+            },
+            onReplacementChange = viewModel::updateEditorReplacement,
+            onFindNext = viewModel::findNextInEditor,
+            onFindPrevious = viewModel::findPreviousInEditor,
+            onReplaceCurrent = viewModel::replaceCurrentInEditor,
+            onReplaceAll = viewModel::replaceAllInEditor,
+            onGoToLine = viewModel::goToLineInEditor,
+            onReload = viewModel::reloadActiveEditorFile,
+            onAskChat = {
+                viewModel.buildAskChatPromptForActiveTab()?.let { prompt ->
+                    onAskChatFromEditor?.invoke(prompt)
+                }
+            },
+            onNewFileClick = onNewFileClick,
+            onConfirmDiscardClose = viewModel::confirmDiscardCloseEditorTab,
+            onCancelDiscardClose = viewModel::cancelCloseEditorTab,
+            isCompactEmbedded = !isExpanded,
+            cursorJumpOffset = uiState.editorJumpOffset,
+            cursorJumpTick = uiState.editorJumpTick,
+            cursorJumpTabPath = uiState.editorJumpTabPath,
+            onConsumeCursorJump = viewModel::consumeEditorCursorJump,
+            modifier = modifier,
         )
 
         WorkspaceInspectorTab.PATCH_TOOL -> PatchToolPanel(
@@ -972,7 +1078,9 @@ private fun FilesAndSearchPanel(
     onRefreshFiles: () -> Unit,
     onNavigateUp: () -> Unit,
     onOpenDirectory: (String) -> Unit,
-    onReadFile: (String) -> Unit,
+    onFileClick: (String) -> Unit,
+    onOpenFileInEditor: (String) -> Unit,
+    onNewFileClick: () -> Unit,
     onOpenInPatchTool: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleRegex: (Boolean) -> Unit,
@@ -1040,80 +1148,15 @@ private fun FilesAndSearchPanel(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Files: /${uiState.currentBrowsePath}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row {
-                        if (uiState.currentBrowsePath.isNotEmpty()) {
-                            IconButton(onClick = onNavigateUp) {
-                                Icon(Icons.Outlined.ArrowUpward, contentDescription = "Up directory")
-                            }
-                        }
-                        IconButton(
-                            onClick = onRefreshFiles,
-                            modifier = Modifier.testTag("workspace_files_refresh_button"),
-                        ) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh files")
-                        }
-                    }
-                }
-
-                if (uiState.isLoadingFiles) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-
-                if (uiState.files.isEmpty()) {
-                    Text(
-                        text = if (uiState.activeWorkspace == null) {
-                            "No workspace active."
-                        } else {
-                            "No entries loaded. Tap refresh or open a workspace folder."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    val visibleFiles = uiState.files.take(MAX_VISIBLE_FILE_ROWS)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        visibleFiles.forEach { entry ->
-                            WorkspaceFileRow(
-                                entry = entry,
-                                isSelected = uiState.selectedFilePath == entry.relativePath,
-                                onClick = {
-                                    if (entry.isDirectory) {
-                                        onOpenDirectory(entry.relativePath)
-                                    } else {
-                                        onReadFile(entry.relativePath)
-                                    }
-                                },
-                            )
-                        }
-                        if (uiState.files.size > MAX_VISIBLE_FILE_ROWS) {
-                            Text(
-                                text = "Showing first $MAX_VISIBLE_FILE_ROWS of ${uiState.files.size} entries.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        WorkspaceFilesCard(
+            uiState = uiState,
+            selectedPath = uiState.selectedFilePath,
+            onRefreshFiles = onRefreshFiles,
+            onNavigateUp = onNavigateUp,
+            onOpenDirectory = onOpenDirectory,
+            onFileClick = onFileClick,
+            onNewFileClick = onNewFileClick,
+        )
 
         if (uiState.selectedFilePath != null && uiState.selectedFileContent != null) {
             Card(
@@ -1147,8 +1190,19 @@ private fun FilesAndSearchPanel(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        FilledTonalButton(onClick = onOpenInPatchTool) {
-                            Text("Patch File")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onOpenFileInEditor(uiState.selectedFilePath) },
+                                modifier = Modifier.testTag("workspace_viewer_open_in_editor_button"),
+                            ) {
+                                Text("Open in Editor")
+                            }
+                            FilledTonalButton(onClick = onOpenInPatchTool) {
+                                Text("Patch File")
+                            }
                         }
                     }
                     Surface(
@@ -1163,6 +1217,103 @@ private fun FilesAndSearchPanel(
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
                                 .padding(10.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceFilesCard(
+    uiState: WorkspaceUiState,
+    selectedPath: String?,
+    onRefreshFiles: () -> Unit,
+    onNavigateUp: () -> Unit,
+    onOpenDirectory: (String) -> Unit,
+    onFileClick: (String) -> Unit,
+    onNewFileClick: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Files: /${uiState.currentBrowsePath}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onNewFileClick,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("workspace_new_file_button"),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("New File")
+                    }
+                    if (uiState.currentBrowsePath.isNotEmpty()) {
+                        IconButton(onClick = onNavigateUp) {
+                            Icon(Icons.Outlined.ArrowUpward, contentDescription = "Up directory")
+                        }
+                    }
+                    IconButton(
+                        onClick = onRefreshFiles,
+                        modifier = Modifier.testTag("workspace_files_refresh_button"),
+                    ) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh files")
+                    }
+                }
+            }
+
+            if (uiState.isLoadingFiles) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (uiState.files.isEmpty()) {
+                Text(
+                    text = if (uiState.activeWorkspace == null) {
+                        "No workspace active."
+                    } else {
+                        "No entries loaded. Tap refresh or open a workspace folder."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                val visibleFiles = uiState.files.take(MAX_VISIBLE_FILE_ROWS)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    visibleFiles.forEach { entry ->
+                        WorkspaceFileRow(
+                            entry = entry,
+                            isSelected = selectedPath == entry.relativePath,
+                            onClick = {
+                                if (entry.isDirectory) {
+                                    onOpenDirectory(entry.relativePath)
+                                } else {
+                                    onFileClick(entry.relativePath)
+                                }
+                            },
+                        )
+                    }
+                    if (uiState.files.size > MAX_VISIBLE_FILE_ROWS) {
+                        Text(
+                            text = "Showing first $MAX_VISIBLE_FILE_ROWS of ${uiState.files.size} entries.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }

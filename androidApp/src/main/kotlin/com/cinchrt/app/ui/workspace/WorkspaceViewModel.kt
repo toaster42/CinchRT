@@ -12,6 +12,8 @@ import com.cinchrt.app.workspace.CommandHistoryStore
 import com.cinchrt.app.workspace.GitTokenStore
 import com.cinchrt.app.workspace.WorkspaceFileSystemResolver
 import com.cinchrt.app.workspace.WorkspacesRepository
+import com.cinchrt.shared.editor.EditorStateManager
+import com.cinchrt.shared.editor.EditorWorkspaceState
 import com.cinchrt.shared.execution.CommandExecutionResult
 import com.cinchrt.shared.execution.CommandExecutor
 import com.cinchrt.shared.execution.CommandRequest
@@ -43,12 +45,14 @@ import java.security.GeneralSecurityException
 import java.security.ProviderException
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 enum class WorkspaceInspectorTab(
     val label: String,
     val testTag: String,
 ) {
     FILES_AND_SEARCH("Files & Search", "workspace_tab_files"),
+    EDITOR("Editor", "workspace_tab_editor"),
     PATCH_TOOL("Patch Tool", "workspace_tab_patch"),
     TERMUX_RUNNER("Termux Runner", "workspace_tab_runner"),
 }
@@ -87,6 +91,10 @@ data class WorkspaceUiState(
     val isRunningCommand: Boolean = false,
     val lastCommandResult: CommandExecutionResult? = null,
     val commandHistory: List<CommandHistoryEntry> = emptyList(),
+    val editorState: EditorWorkspaceState = EditorWorkspaceState(),
+    val editorJumpTabPath: String? = null,
+    val editorJumpOffset: Int? = null,
+    val editorJumpTick: Int = 0,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -122,6 +130,9 @@ private data class WorkspaceLocalState(
     val commandTimeoutSec: Int = RunCommandTool.DEFAULT_TIMEOUT_SEC,
     val isRunningCommand: Boolean = false,
     val lastCommandResult: CommandExecutionResult? = null,
+    val editorJumpTabPath: String? = null,
+    val editorJumpOffset: Int? = null,
+    val editorJumpTick: Int = 0,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -137,6 +148,9 @@ class WorkspaceViewModel(
     private val toolRegistry: ToolRegistry,
 ) : ViewModel() {
 
+    private val editorStateManager = EditorStateManager()
+    private val workspaceSessionEpoch = AtomicLong(0L)
+
     private val localState = MutableStateFlow(
         WorkspaceLocalState(
             hasGitToken = safeHasToken(),
@@ -149,7 +163,8 @@ class WorkspaceViewModel(
         workspacesRepository.workspaces,
         workspacesRepository.activeWorkspace,
         commandHistoryStore.history,
-    ) { local, workspaces, activeWorkspace, allHistory ->
+        editorStateManager.state,
+    ) { local, workspaces, activeWorkspace, allHistory, editorState ->
         val activeHistory = if (activeWorkspace == null) {
             emptyList()
         } else {
@@ -160,6 +175,7 @@ class WorkspaceViewModel(
             workspaces = workspaces,
             activeWorkspace = activeWorkspace,
             activeHistory = activeHistory,
+            editorState = editorState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -171,6 +187,7 @@ class WorkspaceViewModel(
             activeHistory = workspacesRepository.activeWorkspace.value?.let { ws ->
                 commandHistoryStore.historyForWorkspace(ws.id)
             }.orEmpty(),
+            editorState = editorStateManager.state.value,
         ),
     )
 
@@ -178,8 +195,9 @@ class WorkspaceViewModel(
         viewModelScope.launch {
             val status = checkTermuxInternal()
             val active = workspacesRepository.activeWorkspace.value
+            val expectedEpoch = workspaceSessionEpoch.get()
             if (active != null && (active.safTreeUri != null || status.status == TermuxReadinessStatus.READY)) {
-                loadFilesInternal(active, "", reportErrors = false)
+                loadFilesInternal(active, "", reportErrors = false, expectedEpoch = expectedEpoch)
             }
         }
     }
@@ -266,26 +284,13 @@ class WorkspaceViewModel(
                 workspacesRepository.setActive(workspaceId)
             }.onSuccess {
                 val active = workspacesRepository.activeWorkspace.value
-                localState.update {
-                    it.copy(
-                        currentBrowsePath = "",
-                        files = emptyList(),
-                        selectedFilePath = null,
-                        selectedFileContent = null,
-                        selectedFileMetadata = emptyMap(),
-                        searchResultsOutput = null,
-                        gitStatus = null,
-                        branches = emptyList(),
-                        gitDiffOutput = null,
-                        lastCommandResult = null,
-                        errorMessage = null,
-                        statusMessage = active?.let { ws -> "Switched to '${ws.displayName}'." },
-                    )
-                }
+                val currentEpoch = resetWorkspaceSessionState(
+                    statusMessage = active?.let { ws -> "Switched to '${ws.displayName}'." },
+                )
                 if (active != null) {
-                    loadFilesInternal(active, "", reportErrors = true)
-                    if (!active.termuxPath.isNullOrBlank()) {
-                        refreshGitStatusInternal(active, reportErrors = false)
+                    loadFilesInternal(active, "", reportErrors = true, expectedEpoch = currentEpoch)
+                    if (!active.termuxPath.isNullOrBlank() && isWorkspaceSessionValid(active.id, currentEpoch)) {
+                        refreshGitStatusInternal(active, reportErrors = false, expectedEpoch = currentEpoch)
                     }
                 }
             }.onFailure { err ->
@@ -300,24 +305,11 @@ class WorkspaceViewModel(
         viewModelScope.launch {
             val removed = workspacesRepository.remove(workspaceId)
             val nextActive = workspacesRepository.activeWorkspace.value
-            localState.update {
-                it.copy(
-                    currentBrowsePath = "",
-                    files = emptyList(),
-                    selectedFilePath = null,
-                    selectedFileContent = null,
-                    selectedFileMetadata = emptyMap(),
-                    searchResultsOutput = null,
-                    gitStatus = null,
-                    branches = emptyList(),
-                    gitDiffOutput = null,
-                    lastCommandResult = null,
-                    statusMessage = removed?.let { ws -> "Removed '${ws.displayName}'." },
-                    errorMessage = null,
-                )
-            }
+            val currentEpoch = resetWorkspaceSessionState(
+                statusMessage = removed?.let { ws -> "Removed '${ws.displayName}'." },
+            )
             if (nextActive != null && nextActive.safTreeUri != null) {
-                loadFilesInternal(nextActive, "", reportErrors = false)
+                loadFilesInternal(nextActive, "", reportErrors = false, expectedEpoch = currentEpoch)
             }
         }
     }
@@ -348,23 +340,10 @@ class WorkspaceViewModel(
 
         viewModelScope.launch {
             workspacesRepository.upsert(record, setActive = true)
-            localState.update {
-                it.copy(
-                    currentBrowsePath = "",
-                    files = emptyList(),
-                    selectedFilePath = null,
-                    selectedFileContent = null,
-                    selectedFileMetadata = emptyMap(),
-                    searchResultsOutput = null,
-                    gitStatus = null,
-                    branches = emptyList(),
-                    gitDiffOutput = null,
-                    lastCommandResult = null,
-                    statusMessage = "Opened local folder '${record.displayName}'.",
-                    errorMessage = null,
-                )
-            }
-            loadFilesInternal(record, "", reportErrors = true)
+            val currentEpoch = resetWorkspaceSessionState(
+                statusMessage = "Opened local folder '${record.displayName}'.",
+            )
+            loadFilesInternal(record, "", reportErrors = true, expectedEpoch = currentEpoch)
         }
     }
 
@@ -381,15 +360,18 @@ class WorkspaceViewModel(
             safTreeUri = uri.toString(),
             lastOpenedAtUtc = Instant.now().toString(),
         )
+        val expectedEpoch = workspaceSessionEpoch.get()
         viewModelScope.launch {
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
             workspacesRepository.upsert(updated, setActive = true)
+            if (!isWorkspaceSessionValid(updated.id, expectedEpoch)) return@launch
             localState.update {
                 it.copy(
                     statusMessage = "Linked SAF folder to '${updated.displayName}'.",
                     errorMessage = null,
                 )
             }
-            loadFilesInternal(updated, "", reportErrors = true)
+            loadFilesInternal(updated, "", reportErrors = true, expectedEpoch = expectedEpoch)
         }
     }
 
@@ -504,25 +486,14 @@ class WorkspaceViewModel(
                         )
                     }
                     workspacesRepository.upsert(record, setActive = true)
-                    localState.update {
-                        it.copy(
-                            isCloning = false,
-                            currentBrowsePath = "",
-                            files = emptyList(),
-                            selectedFilePath = null,
-                            selectedFileContent = null,
-                            selectedFileMetadata = emptyMap(),
-                            searchResultsOutput = null,
-                            gitStatus = null,
-                            branches = emptyList(),
-                            gitDiffOutput = null,
-                            lastCommandResult = null,
-                            statusMessage = "Cloned repository into $targetDir.",
-                            errorMessage = null,
-                        )
+                    val currentEpoch = resetWorkspaceSessionState(
+                        statusMessage = "Cloned repository into $targetDir.",
+                        clearCloning = true,
+                    )
+                    refreshGitStatusInternal(record, reportErrors = false, expectedEpoch = currentEpoch)
+                    if (isWorkspaceSessionValid(record.id, currentEpoch)) {
+                        loadFilesInternal(record, "", reportErrors = false, expectedEpoch = currentEpoch)
                     }
-                    refreshGitStatusInternal(record, reportErrors = false)
-                    loadFilesInternal(record, "", reportErrors = false)
                 },
                 onFailure = { err ->
                     localState.update {
@@ -545,22 +516,27 @@ class WorkspaceViewModel(
             }
             return
         }
+        val expectedEpoch = workspaceSessionEpoch.get()
         viewModelScope.launch {
-            refreshGitStatusInternal(active, reportErrors = true)
+            refreshGitStatusInternal(active, reportErrors = true, expectedEpoch = expectedEpoch)
         }
     }
 
     fun loadGitDiff(staged: Boolean = false) {
-        val termuxPath = workspacesRepository.activeWorkspace.value?.termuxPath?.takeIf { it.isNotBlank() }
+        val active = workspacesRepository.activeWorkspace.value
+        val termuxPath = active?.termuxPath?.takeIf { it.isNotBlank() }
         if (termuxPath == null) {
             localState.update {
                 it.copy(errorMessage = "Git diff requires an active Termux POSIX workspace.")
             }
             return
         }
+        val expectedEpoch = workspaceSessionEpoch.get()
         localState.update { it.copy(isGitBusy = true, errorMessage = null) }
         viewModelScope.launch {
-            gitWorkflowService.diff(workspaceDir = termuxPath, staged = staged).fold(
+            val diffResult = gitWorkflowService.diff(workspaceDir = termuxPath, staged = staged)
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            diffResult.fold(
                 onSuccess = { diffText ->
                     localState.update {
                         it.copy(
@@ -593,13 +569,16 @@ class WorkspaceViewModel(
             return
         }
         val trimmedName = name.trim()
+        val expectedEpoch = workspaceSessionEpoch.get()
         localState.update { it.copy(isGitBusy = true, errorMessage = null, statusMessage = null) }
         viewModelScope.launch {
-            gitWorkflowService.switchBranch(
+            val switchResult = gitWorkflowService.switchBranch(
                 workspaceDir = termuxPath,
                 branchName = trimmedName,
                 create = create,
-            ).fold(
+            )
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            switchResult.fold(
                 onSuccess = {
                     localState.update {
                         it.copy(
@@ -608,8 +587,15 @@ class WorkspaceViewModel(
                             errorMessage = null,
                         )
                     }
-                    refreshGitStatusInternal(active, reportErrors = false)
-                    loadFilesInternal(active, localState.value.currentBrowsePath, reportErrors = false)
+                    refreshGitStatusInternal(active, reportErrors = false, expectedEpoch = expectedEpoch)
+                    if (isWorkspaceSessionValid(active.id, expectedEpoch)) {
+                        loadFilesInternal(
+                            workspace = active,
+                            rawRelativePath = localState.value.currentBrowsePath,
+                            reportErrors = false,
+                            expectedEpoch = expectedEpoch,
+                        )
+                    }
                 },
                 onFailure = { err ->
                     localState.update {
@@ -632,12 +618,15 @@ class WorkspaceViewModel(
             }
             return
         }
+        val expectedEpoch = workspaceSessionEpoch.get()
         localState.update { it.copy(isGitBusy = true, errorMessage = null, statusMessage = null) }
         viewModelScope.launch {
-            gitWorkflowService.stageAndCommit(
+            val commitResult = gitWorkflowService.stageAndCommit(
                 workspaceDir = termuxPath,
                 message = message,
-            ).fold(
+            )
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            commitResult.fold(
                 onSuccess = { commitOut ->
                     val safeSummary = redact(commitOut).ifBlank { "Committed changes locally." }
                     localState.update {
@@ -648,7 +637,7 @@ class WorkspaceViewModel(
                             errorMessage = null,
                         )
                     }
-                    refreshGitStatusInternal(active, reportErrors = false)
+                    refreshGitStatusInternal(active, reportErrors = false, expectedEpoch = expectedEpoch)
                 },
                 onFailure = { err ->
                     localState.update {
@@ -674,8 +663,9 @@ class WorkspaceViewModel(
             }
             return
         }
+        val expectedEpoch = workspaceSessionEpoch.get()
         viewModelScope.launch {
-            loadFilesInternal(active, relativePath, reportErrors = true)
+            loadFilesInternal(active, relativePath, reportErrors = true, expectedEpoch = expectedEpoch)
         }
     }
 
@@ -695,6 +685,8 @@ class WorkspaceViewModel(
         startLine: Int = 1,
         endLine: Int = ReadFileTool.MAX_LINE_SPAN,
     ) {
+        val activeId = workspacesRepository.activeWorkspace.value?.id
+        val expectedEpoch = workspaceSessionEpoch.get()
         viewModelScope.launch {
             val result = toolRegistry.invoke(
                 toolName = ReadFileTool.TOOL_NAME,
@@ -704,6 +696,7 @@ class WorkspaceViewModel(
                     put("endLine", endLine)
                 },
             )
+            if (!isSameWorkspaceSession(activeId, expectedEpoch)) return@launch
             if (result.success) {
                 val resolvedPath = result.metadata["path"] ?: relativePath
                 localState.update { state ->
@@ -733,6 +726,412 @@ class WorkspaceViewModel(
         }
     }
 
+    fun openFileFromExplorer(relativePath: String, switchToEditor: Boolean) {
+        if (switchToEditor) {
+            openFileInEditor(relativePath, switchToEditorTab = true)
+        } else {
+            readFile(relativePath)
+            openFileInEditor(relativePath, switchToEditorTab = false)
+        }
+    }
+
+    fun openFileInEditor(
+        relativePath: String,
+        targetLine: Int? = null,
+        switchToEditorTab: Boolean = true,
+    ) {
+        val active = workspacesRepository.activeWorkspace.value
+        if (active == null) {
+            localState.update {
+                it.copy(
+                    selectedInspectorTab = if (switchToEditorTab) WorkspaceInspectorTab.EDITOR else it.selectedInspectorTab,
+                    errorMessage = "Open a local SAF folder or clone a Git repo first.",
+                )
+            }
+            return
+        }
+
+        val normalizedPath = WorkspacePathConfiner.normalizeRelativePath(
+            rawPath = relativePath,
+            allowRoot = false,
+        ).getOrElse { err ->
+            localState.update {
+                it.copy(
+                    selectedInspectorTab = if (switchToEditorTab) WorkspaceInspectorTab.EDITOR else it.selectedInspectorTab,
+                    errorMessage = redact(err.message ?: "Invalid workspace file path."),
+                )
+            }
+            return
+        }
+
+        val expectedEpoch = workspaceSessionEpoch.get()
+        if (switchToEditorTab) {
+            localState.update { it.copy(selectedInspectorTab = WorkspaceInspectorTab.EDITOR) }
+        }
+
+        viewModelScope.launch {
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            val fs = workspaceFileSystemResolver.resolve(active).getOrElse { err ->
+                if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+                localState.update {
+                    it.copy(errorMessage = redact(err.message ?: "Unable to open workspace."))
+                }
+                return@launch
+            }
+            val bytesResult = fs.readFileBytes(
+                relativePath = normalizedPath,
+                maxBytes = WorkspaceDefaults.DEFAULT_MAX_READ_BYTES,
+            )
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            val bytes = bytesResult.getOrElse { err ->
+                localState.update {
+                    it.copy(errorMessage = redact(err.message ?: "Failed to read '$normalizedPath'."))
+                }
+                return@launch
+            }
+
+            editorStateManager.openFile(
+                relativePath = normalizedPath,
+                rawBytes = bytes,
+                targetLine = targetLine,
+            ).fold(
+                onSuccess = {
+                    val jumpOffset = targetLine?.let { line -> editorStateManager.goToLine(line) }
+                    localState.update { state ->
+                        state.copy(
+                            selectedInspectorTab = if (switchToEditorTab) WorkspaceInspectorTab.EDITOR else state.selectedInspectorTab,
+                            editorJumpTabPath = if (jumpOffset != null) normalizedPath else null,
+                            editorJumpOffset = jumpOffset,
+                            editorJumpTick = if (jumpOffset != null) state.editorJumpTick + 1 else state.editorJumpTick,
+                            patchTargetPath = state.patchTargetPath.ifBlank { normalizedPath },
+                            errorMessage = null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update {
+                        it.copy(errorMessage = redact(err.message ?: "Unable to open '$normalizedPath' in editor."))
+                    }
+                },
+            )
+        }
+    }
+
+    fun selectEditorTab(relativePath: String) {
+        val nextState = editorStateManager.selectTab(relativePath)
+        clearJumpIfTabChanged(nextState)
+    }
+
+    fun requestCloseEditorTab(relativePath: String) {
+        val nextState = editorStateManager.requestCloseTab(relativePath)
+        clearJumpIfTabChanged(nextState)
+    }
+
+    fun confirmDiscardCloseEditorTab() {
+        val nextState = editorStateManager.confirmDiscardCloseTab()
+        clearJumpIfTabChanged(nextState)
+    }
+
+    fun cancelCloseEditorTab() {
+        editorStateManager.cancelCloseTab()
+    }
+
+    fun updateEditorContent(content: String) {
+        editorStateManager.updateActiveContent(content)
+    }
+
+    fun updateEditorCursorLine(line: Int) {
+        editorStateManager.updateCursorLine(line)
+    }
+
+    fun undoEditor() {
+        editorStateManager.undo()
+    }
+
+    fun redoEditor() {
+        editorStateManager.redo()
+    }
+
+    fun toggleEditorFind(visible: Boolean? = null) {
+        editorStateManager.toggleFind(visible)
+    }
+
+    fun updateEditorFindQuery(
+        query: String,
+        matchCase: Boolean = editorStateManager.state.value.findState.matchCase,
+    ) {
+        editorStateManager.updateFindQuery(query, matchCase)
+    }
+
+    fun updateEditorReplacement(replacement: String) {
+        editorStateManager.updateReplacement(replacement)
+    }
+
+    fun findNextInEditor() {
+        emitJumpForActiveMatch(editorStateManager.findNext())
+    }
+
+    fun findPreviousInEditor() {
+        emitJumpForActiveMatch(editorStateManager.findPrevious())
+    }
+
+    fun replaceCurrentInEditor() {
+        editorStateManager.replaceCurrent()
+    }
+
+    fun replaceAllInEditor() {
+        editorStateManager.replaceAll()
+    }
+
+    fun goToLineInEditor(line: Int) {
+        val activeTab = editorStateManager.state.value.activeTab ?: return
+        val offset = editorStateManager.goToLine(line)
+        localState.update {
+            it.copy(
+                editorJumpTabPath = activeTab.relativePath,
+                editorJumpOffset = offset,
+                editorJumpTick = it.editorJumpTick + 1,
+            )
+        }
+    }
+
+    fun consumeEditorCursorJump(tick: Int) {
+        if (tick <= 0) return
+        localState.update { state ->
+            if (state.editorJumpTick == tick &&
+                (state.editorJumpOffset != null || state.editorJumpTabPath != null)
+            ) {
+                state.copy(
+                    editorJumpTabPath = null,
+                    editorJumpOffset = null,
+                )
+            } else {
+                state
+            }
+        }
+    }
+
+    fun buildAskChatPromptForActiveTab(): String? {
+        val activeTab = editorStateManager.state.value.activeTab ?: return null
+        return editorStateManager.buildAskChatPrompt(activeTab)
+    }
+
+    fun saveActiveEditorFile() {
+        val tab = editorStateManager.state.value.activeTab ?: return
+        if (tab.isSaving) return
+        val active = workspacesRepository.activeWorkspace.value
+        if (active == null) {
+            localState.update {
+                it.copy(errorMessage = "Open a local SAF folder or clone a Git repo first.")
+            }
+            return
+        }
+        val normalizedPath = WorkspacePathConfiner.normalizeRelativePath(
+            rawPath = tab.relativePath,
+            allowRoot = false,
+        ).getOrElse { err ->
+            localState.update {
+                it.copy(errorMessage = redact(err.message ?: "Invalid workspace file path."))
+            }
+            return
+        }
+
+        val expectedEpoch = workspaceSessionEpoch.get()
+        val contentSnapshot = tab.content
+        editorStateManager.markSaving(normalizedPath, true)
+        viewModelScope.launch {
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            val fs = workspaceFileSystemResolver.resolve(active).getOrElse { err ->
+                if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+                editorStateManager.markSaving(normalizedPath, false)
+                localState.update {
+                    it.copy(errorMessage = redact(err.message ?: "Unable to open workspace."))
+                }
+                return@launch
+            }
+
+            val writeResult = fs.writeFileBytes(normalizedPath, contentSnapshot.encodeToByteArray())
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            writeResult.fold(
+                onSuccess = {
+                    editorStateManager.markSaved(
+                        relativePath = normalizedPath,
+                        savedContent = contentSnapshot,
+                        savedAtEpochMs = System.currentTimeMillis(),
+                    )
+                    localState.update {
+                        it.copy(
+                            statusMessage = "Saved '$normalizedPath'.",
+                            errorMessage = null,
+                        )
+                    }
+                    if (localState.value.selectedFilePath == normalizedPath) {
+                        readFile(normalizedPath)
+                    }
+                    loadFilesInternal(
+                        workspace = active,
+                        rawRelativePath = localState.value.currentBrowsePath,
+                        reportErrors = false,
+                        expectedEpoch = expectedEpoch,
+                    )
+                    if (!active.termuxPath.isNullOrBlank() && isWorkspaceSessionValid(active.id, expectedEpoch)) {
+                        refreshGitStatusInternal(
+                            workspace = active,
+                            reportErrors = false,
+                            expectedEpoch = expectedEpoch,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    editorStateManager.markSaving(normalizedPath, false)
+                    localState.update {
+                        it.copy(errorMessage = redact(err.message ?: "Failed to save '$normalizedPath'."))
+                    }
+                },
+            )
+        }
+    }
+
+    fun reloadActiveEditorFile() {
+        val tab = editorStateManager.state.value.activeTab ?: return
+        val active = workspacesRepository.activeWorkspace.value
+        if (active == null) {
+            localState.update {
+                it.copy(errorMessage = "Open a local SAF folder or clone a Git repo first.")
+            }
+            return
+        }
+        val normalizedPath = WorkspacePathConfiner.normalizeRelativePath(
+            rawPath = tab.relativePath,
+            allowRoot = false,
+        ).getOrElse { err ->
+            localState.update {
+                it.copy(errorMessage = redact(err.message ?: "Invalid workspace file path."))
+            }
+            return
+        }
+        val expectedEpoch = workspaceSessionEpoch.get()
+
+        viewModelScope.launch {
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            val fs = workspaceFileSystemResolver.resolve(active).getOrElse { err ->
+                if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+                localState.update {
+                    it.copy(errorMessage = redact(err.message ?: "Unable to open workspace."))
+                }
+                return@launch
+            }
+            val bytesResult = fs.readFileBytes(
+                relativePath = normalizedPath,
+                maxBytes = WorkspaceDefaults.DEFAULT_MAX_READ_BYTES,
+            )
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            val bytes = bytesResult.getOrElse { err ->
+                localState.update {
+                    it.copy(errorMessage = redact(err.message ?: "Failed to reload '$normalizedPath'."))
+                }
+                return@launch
+            }
+            editorStateManager.reloadTab(normalizedPath, bytes).fold(
+                onSuccess = {
+                    localState.update {
+                        it.copy(
+                            statusMessage = "Reloaded '$normalizedPath' from disk.",
+                            errorMessage = null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update {
+                        it.copy(errorMessage = redact(err.message ?: "Failed to reload '$normalizedPath'."))
+                    }
+                },
+            )
+        }
+    }
+
+    fun createNewFileInEditor(rawRelativePath: String) {
+        val active = workspacesRepository.activeWorkspace.value
+        if (active == null) {
+            localState.update {
+                it.copy(errorMessage = "Open a local SAF folder or clone a Git repo first.")
+            }
+            return
+        }
+        val normalizedPath = editorStateManager.validateNewFilePath(rawRelativePath).getOrElse { err ->
+            localState.update {
+                it.copy(errorMessage = redact(err.message ?: "Invalid file path."))
+            }
+            return
+        }
+        val expectedEpoch = workspaceSessionEpoch.get()
+
+        viewModelScope.launch {
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            val fs = workspaceFileSystemResolver.resolve(active).getOrElse { err ->
+                if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+                localState.update {
+                    it.copy(errorMessage = redact(err.message ?: "Unable to open workspace."))
+                }
+                return@launch
+            }
+            val exists = fs.exists(normalizedPath)
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            if (exists) {
+                localState.update {
+                    it.copy(
+                        statusMessage = null,
+                        errorMessage = "File '$normalizedPath' already exists.",
+                    )
+                }
+                return@launch
+            }
+            val writeResult = fs.writeFileBytes(normalizedPath, ByteArray(0))
+            if (!isWorkspaceSessionValid(active.id, expectedEpoch)) return@launch
+            writeResult.getOrElse { err ->
+                localState.update {
+                    it.copy(
+                        statusMessage = null,
+                        errorMessage = redact(err.message ?: "Failed to create '$normalizedPath'."),
+                    )
+                }
+                return@launch
+            }
+            editorStateManager.openFile(normalizedPath, ByteArray(0)).fold(
+                onSuccess = {
+                    localState.update {
+                        it.copy(
+                            selectedInspectorTab = WorkspaceInspectorTab.EDITOR,
+                            editorJumpTabPath = null,
+                            editorJumpOffset = null,
+                            patchTargetPath = it.patchTargetPath.ifBlank { normalizedPath },
+                            statusMessage = "Created '$normalizedPath'.",
+                            errorMessage = null,
+                        )
+                    }
+                    loadFilesInternal(
+                        workspace = active,
+                        rawRelativePath = localState.value.currentBrowsePath,
+                        reportErrors = false,
+                        expectedEpoch = expectedEpoch,
+                    )
+                    if (!active.termuxPath.isNullOrBlank() && isWorkspaceSessionValid(active.id, expectedEpoch)) {
+                        refreshGitStatusInternal(
+                            workspace = active,
+                            reportErrors = false,
+                            expectedEpoch = expectedEpoch,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    localState.update {
+                        it.copy(errorMessage = redact(err.message ?: "Failed to open '$normalizedPath'."))
+                    }
+                },
+            )
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         localState.update { it.copy(searchQuery = query) }
     }
@@ -745,6 +1144,8 @@ class WorkspaceViewModel(
         val query = localState.value.searchQuery
         val isRegex = localState.value.searchIsRegex
         val browsePath = localState.value.currentBrowsePath
+        val activeId = workspacesRepository.activeWorkspace.value?.id
+        val expectedEpoch = workspaceSessionEpoch.get()
         localState.update { it.copy(isSearching = true, errorMessage = null) }
         viewModelScope.launch {
             val result = toolRegistry.invoke(
@@ -756,6 +1157,10 @@ class WorkspaceViewModel(
                     put("maxResults", SearchFilesTool.DEFAULT_MAX_RESULTS)
                 },
             )
+            if (!isSameWorkspaceSession(activeId, expectedEpoch)) {
+                localState.update { it.copy(isSearching = false) }
+                return@launch
+            }
             if (result.success) {
                 localState.update {
                     it.copy(
@@ -816,6 +1221,7 @@ class WorkspaceViewModel(
         val workingDir = localState.value.commandWorkingDir.ifBlank { "." }
         val timeoutSec = localState.value.commandTimeoutSec
         val active = workspacesRepository.activeWorkspace.value
+        val expectedEpoch = workspaceSessionEpoch.get()
 
         localState.update {
             it.copy(
@@ -837,6 +1243,10 @@ class WorkspaceViewModel(
 
             val hasExecutionMetadata = result.metadata.containsKey("exitCode")
             if (!hasExecutionMetadata) {
+                if (!isSameWorkspaceSession(active?.id, expectedEpoch)) {
+                    localState.update { it.copy(isRunningCommand = false) }
+                    return@launch
+                }
                 localState.update {
                     it.copy(
                         isRunningCommand = false,
@@ -877,6 +1287,10 @@ class WorkspaceViewModel(
                 checkTermuxInternal()
             }
 
+            if (!isSameWorkspaceSession(active?.id, expectedEpoch)) {
+                localState.update { it.copy(isRunningCommand = false) }
+                return@launch
+            }
             localState.update {
                 it.copy(
                     isRunningCommand = false,
@@ -919,6 +1333,8 @@ class WorkspaceViewModel(
         if (localState.value.isApplyingPatch) return
         val targetPath = localState.value.patchTargetPath
         val patchText = localState.value.patchText
+        val activeId = workspacesRepository.activeWorkspace.value?.id
+        val expectedEpoch = workspaceSessionEpoch.get()
         localState.update {
             it.copy(
                 isApplyingPatch = true,
@@ -935,6 +1351,10 @@ class WorkspaceViewModel(
                     put("dryRun", dryRun)
                 },
             )
+            if (!isSameWorkspaceSession(activeId, expectedEpoch)) {
+                localState.update { it.copy(isApplyingPatch = false) }
+                return@launch
+            }
             localState.update {
                 it.copy(
                     isApplyingPatch = false,
@@ -949,8 +1369,25 @@ class WorkspaceViewModel(
                 if (localState.value.selectedFilePath == resolvedPath) {
                     readFile(resolvedPath)
                 }
-                if (active != null && !active.termuxPath.isNullOrBlank()) {
-                    refreshGitStatusInternal(active, reportErrors = false)
+                val normalizedResolved = WorkspacePathConfiner
+                    .normalizeRelativePath(resolvedPath, allowRoot = false)
+                    .getOrNull()
+                val openTab = normalizedResolved?.let { path ->
+                    editorStateManager.state.value.tabs.firstOrNull { it.relativePath == path }
+                }
+                if (active != null && openTab != null && !openTab.isDirty) {
+                    workspaceFileSystemResolver.resolve(active).getOrNull()?.let { fs ->
+                        val freshBytes = fs.readFileBytes(
+                            relativePath = openTab.relativePath,
+                            maxBytes = WorkspaceDefaults.DEFAULT_MAX_READ_BYTES,
+                        ).getOrNull()
+                        if (isWorkspaceSessionValid(active.id, expectedEpoch) && freshBytes != null) {
+                            editorStateManager.reloadTab(openTab.relativePath, freshBytes)
+                        }
+                    }
+                }
+                if (active != null && !active.termuxPath.isNullOrBlank() && isWorkspaceSessionValid(active.id, expectedEpoch)) {
+                    refreshGitStatusInternal(active, reportErrors = false, expectedEpoch = expectedEpoch)
                 }
             }
         }
@@ -971,11 +1408,15 @@ class WorkspaceViewModel(
     private suspend fun refreshGitStatusInternal(
         workspace: WorkspaceRecord,
         reportErrors: Boolean,
+        expectedEpoch: Long = workspaceSessionEpoch.get(),
     ) {
         val termuxPath = workspace.termuxPath?.takeIf { it.isNotBlank() } ?: return
+        if (!isWorkspaceSessionValid(workspace.id, expectedEpoch)) return
         localState.update { it.copy(isGitBusy = true) }
         val statusResult = gitWorkflowService.status(termuxPath)
+        if (!isWorkspaceSessionValid(workspace.id, expectedEpoch)) return
         val branchesResult = gitWorkflowService.listBranches(termuxPath)
+        if (!isWorkspaceSessionValid(workspace.id, expectedEpoch)) return
         statusResult.fold(
             onSuccess = { snapshot ->
                 val branches = branchesResult.getOrDefault(emptyList())
@@ -1007,12 +1448,14 @@ class WorkspaceViewModel(
         workspace: WorkspaceRecord,
         rawRelativePath: String,
         reportErrors: Boolean,
+        expectedEpoch: Long = workspaceSessionEpoch.get(),
     ) {
+        if (!isWorkspaceSessionValid(workspace.id, expectedEpoch)) return
         val normalizedPath = WorkspacePathConfiner.normalizeRelativePath(
             rawPath = rawRelativePath,
             allowRoot = true,
         ).getOrElse { err ->
-            if (reportErrors) {
+            if (reportErrors && isWorkspaceSessionValid(workspace.id, expectedEpoch)) {
                 localState.update {
                     it.copy(errorMessage = redact(err.message ?: "Invalid workspace path."))
                 }
@@ -1022,6 +1465,7 @@ class WorkspaceViewModel(
 
         localState.update { it.copy(isLoadingFiles = true) }
         val fs = workspaceFileSystemResolver.resolve(workspace).getOrElse { err ->
+            if (!isWorkspaceSessionValid(workspace.id, expectedEpoch)) return
             localState.update {
                 it.copy(
                     isLoadingFiles = false,
@@ -1031,11 +1475,13 @@ class WorkspaceViewModel(
             return
         }
 
-        fs.listFiles(
+        val listResult = fs.listFiles(
             relativePath = normalizedPath,
             maxDepth = WorkspaceDefaults.DEFAULT_MAX_DEPTH,
             includeHidden = false,
-        ).fold(
+        )
+        if (!isWorkspaceSessionValid(workspace.id, expectedEpoch)) return
+        listResult.fold(
             onSuccess = { entries ->
                 localState.update {
                     it.copy(
@@ -1055,6 +1501,77 @@ class WorkspaceViewModel(
                 }
             },
         )
+    }
+
+    private fun isWorkspaceSessionValid(
+        expectedWorkspaceId: String,
+        expectedEpoch: Long,
+    ): Boolean =
+        workspaceSessionEpoch.get() == expectedEpoch &&
+            workspacesRepository.activeWorkspace.value?.id == expectedWorkspaceId
+
+    private fun isSameWorkspaceSession(
+        expectedWorkspaceId: String?,
+        expectedEpoch: Long,
+    ): Boolean =
+        workspaceSessionEpoch.get() == expectedEpoch &&
+            workspacesRepository.activeWorkspace.value?.id == expectedWorkspaceId
+
+    private fun resetWorkspaceSessionState(
+        statusMessage: String?,
+        clearCloning: Boolean = false,
+    ): Long {
+        val nextEpoch = workspaceSessionEpoch.incrementAndGet()
+        editorStateManager.clearAll()
+        localState.update {
+            it.copy(
+                isCloning = if (clearCloning) false else it.isCloning,
+                isGitBusy = false,
+                isLoadingFiles = false,
+                currentBrowsePath = "",
+                files = emptyList(),
+                selectedFilePath = null,
+                selectedFileContent = null,
+                selectedFileMetadata = emptyMap(),
+                searchResultsOutput = null,
+                gitStatus = null,
+                branches = emptyList(),
+                gitDiffOutput = null,
+                lastCommandResult = null,
+                editorJumpTabPath = null,
+                editorJumpOffset = null,
+                statusMessage = statusMessage,
+                errorMessage = null,
+            )
+        }
+        return nextEpoch
+    }
+
+    private fun clearJumpIfTabChanged(editorState: EditorWorkspaceState) {
+        val activePath = editorState.activeTab?.relativePath
+        if (localState.value.editorJumpTabPath != null && localState.value.editorJumpTabPath != activePath) {
+            localState.update {
+                it.copy(
+                    editorJumpTabPath = null,
+                    editorJumpOffset = null,
+                )
+            }
+        }
+    }
+
+    private fun emitJumpForActiveMatch(editorState: EditorWorkspaceState) {
+        val activeTab = editorState.activeTab ?: return
+        val activeMatch = editorState.findState.matchRanges
+            .getOrNull(editorState.findState.activeMatchIndex)
+            ?: return
+        val jumpOffset = activeMatch.first.coerceIn(0, activeTab.content.length)
+        localState.update {
+            it.copy(
+                editorJumpTabPath = activeTab.relativePath,
+                editorJumpOffset = jumpOffset,
+                editorJumpTick = it.editorJumpTick + 1,
+            )
+        }
     }
 
     private fun persistSafTreePermission(uri: Uri) {
@@ -1148,43 +1665,60 @@ class WorkspaceViewModel(
         workspaces: List<WorkspaceRecord>,
         activeWorkspace: WorkspaceRecord?,
         activeHistory: List<CommandHistoryEntry>,
-    ): WorkspaceUiState = WorkspaceUiState(
-        termuxStatus = local.termuxStatus,
-        isCheckingTermux = local.isCheckingTermux,
-        workspaces = workspaces,
-        activeWorkspace = activeWorkspace,
-        hasGitToken = local.hasGitToken,
-        maskedGitToken = local.maskedGitToken,
-        isCloning = local.isCloning,
-        isGitBusy = local.isGitBusy,
-        gitStatus = local.gitStatus,
-        branches = local.branches,
-        gitDiffOutput = local.gitDiffOutput,
-        gitDiffStaged = local.gitDiffStaged,
-        selectedInspectorTab = local.selectedInspectorTab,
-        currentBrowsePath = local.currentBrowsePath,
-        files = local.files,
-        isLoadingFiles = local.isLoadingFiles,
-        selectedFilePath = local.selectedFilePath,
-        selectedFileContent = local.selectedFileContent,
-        selectedFileMetadata = local.selectedFileMetadata,
-        searchQuery = local.searchQuery,
-        searchIsRegex = local.searchIsRegex,
-        searchResultsOutput = local.searchResultsOutput,
-        isSearching = local.isSearching,
-        patchTargetPath = local.patchTargetPath,
-        patchText = local.patchText,
-        patchPreviewResult = local.patchPreviewResult,
-        isApplyingPatch = local.isApplyingPatch,
-        commandInput = local.commandInput,
-        commandWorkingDir = local.commandWorkingDir,
-        commandTimeoutSec = local.commandTimeoutSec,
-        isRunningCommand = local.isRunningCommand,
-        lastCommandResult = local.lastCommandResult,
-        commandHistory = activeHistory,
-        statusMessage = local.statusMessage,
-        errorMessage = local.errorMessage,
-    )
+        editorState: EditorWorkspaceState,
+    ): WorkspaceUiState {
+        val scopedJumpOffset = if (
+            local.editorJumpOffset != null &&
+            local.editorJumpTabPath != null &&
+            local.editorJumpTabPath == editorState.activeTab?.relativePath
+        ) {
+            local.editorJumpOffset
+        } else {
+            null
+        }
+        val scopedJumpTabPath = if (scopedJumpOffset != null) local.editorJumpTabPath else null
+        return WorkspaceUiState(
+            termuxStatus = local.termuxStatus,
+            isCheckingTermux = local.isCheckingTermux,
+            workspaces = workspaces,
+            activeWorkspace = activeWorkspace,
+            hasGitToken = local.hasGitToken,
+            maskedGitToken = local.maskedGitToken,
+            isCloning = local.isCloning,
+            isGitBusy = local.isGitBusy,
+            gitStatus = local.gitStatus,
+            branches = local.branches,
+            gitDiffOutput = local.gitDiffOutput,
+            gitDiffStaged = local.gitDiffStaged,
+            selectedInspectorTab = local.selectedInspectorTab,
+            currentBrowsePath = local.currentBrowsePath,
+            files = local.files,
+            isLoadingFiles = local.isLoadingFiles,
+            selectedFilePath = local.selectedFilePath,
+            selectedFileContent = local.selectedFileContent,
+            selectedFileMetadata = local.selectedFileMetadata,
+            searchQuery = local.searchQuery,
+            searchIsRegex = local.searchIsRegex,
+            searchResultsOutput = local.searchResultsOutput,
+            isSearching = local.isSearching,
+            patchTargetPath = local.patchTargetPath,
+            patchText = local.patchText,
+            patchPreviewResult = local.patchPreviewResult,
+            isApplyingPatch = local.isApplyingPatch,
+            commandInput = local.commandInput,
+            commandWorkingDir = local.commandWorkingDir,
+            commandTimeoutSec = local.commandTimeoutSec,
+            isRunningCommand = local.isRunningCommand,
+            lastCommandResult = local.lastCommandResult,
+            commandHistory = activeHistory,
+            editorState = editorState,
+            editorJumpTabPath = scopedJumpTabPath,
+            editorJumpOffset = scopedJumpOffset,
+            editorJumpTick = local.editorJumpTick,
+            statusMessage = local.statusMessage,
+            errorMessage = local.errorMessage,
+        )
+    }
 
     private companion object {
         const val REDACTED_MARKER = "[REDACTED]"
