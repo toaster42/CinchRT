@@ -7,3 +7,6 @@ local.properties
 *.apk
 .idea/
 factory/runs/.active_run
+factory/runs/audit.jsonl
+factory/runs/*/checkpoint.json
+factory/runs/*/.last_edit_utc
