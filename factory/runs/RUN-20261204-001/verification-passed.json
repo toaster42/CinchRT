@@ -1,0 +1,72 @@
+{
+  "runId": "RUN-20261204-001",
+  "specPath": "factory/specs/SPEC-007-phase3b2-mini-ide-code-editor.md",
+  "verifiedAtUtc": "2026-12-05T00:21:35Z",
+  "commands": [
+    {
+      "name": "dep_diff",
+      "command": "git diff -- gradle/libs.versions.toml *.gradle.kts shared/*.gradle.kts androidApp/*.gradle.kts",
+      "exitCode": 0,
+      "notes": "Empty diff (DEP_DIFF_LEN=0); zero new Maven/Gradle dependencies."
+    },
+    {
+      "name": "typecheck",
+      "command": "$gradleBat :shared:jvmTestClasses :androidApp:compileDebugUnitTestKotlin \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "test",
+      "command": "$gradleBat :shared:jvmTest --rerun :androidApp:testDebugUnitTest --rerun \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0,
+      "summary": {
+        "sharedJvmTest": { "tests": 191, "skipped": 0, "failures": 0, "errors": 0 },
+        "androidAppTestDebugUnitTest": { "tests": 261, "skipped": 0, "failures": 0, "errors": 0 },
+        "totalPassed": 452
+      }
+    },
+    {
+      "name": "lint",
+      "command": "$gradleBat :androidApp:lintDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "build",
+      "command": "$gradleBat :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+      "exitCode": 0
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "Zero dependency changes in gradle/libs.versions.toml or *.gradle.kts; offline typecheck, :shared:jvmTest (191/191), :androidApp:testDebugUnitTest (261/261), :androidApp:lintDebug, and :androidApp:assembleDebug all exited 0 (452 tests passed vs 406+ baseline)."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "CodeSyntaxHighlighterTest (:shared:jvmTest, 10/10 passed) verified CodeLanguage.fromFilePath, O(n) tokenization across Kotlin/Java/Python/JS/TS/JSON/YAML/XML/Markdown/Shell/C_CPP/Rust/Go/Gradle, malformed input safety, and 128 KB (131072 bytes) UTF-8 cutoff."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "EditorStateManagerTest (:shared:jvmTest, 7/7 passed) verified multi-tab management, dirty-close confirmation, bounded Undo/Redo (<= 100 snapshots), case-sensitive/insensitive Find & Replace, clamped Go-to-Line offsets, binary/512 KB rejection, and WorkspacePathConfiner new-file validation."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "CodeEditorPaneTest (:androidApp:testDebugUnitTest @Config(sdk=[34]), 11/11 passed) verified SyntaxHighlightTransformation 1:1 OffsetMapping.Identity, multi-tab strip & dirty dot, toolbar actions, gutter, Find & Replace bar, >128 KB plain-text banner, discard/new-file/go-to-line dialogs, compact LazyColumn rendering, newline cursorLine tracking, tab-scoped jump consumption, and BasicTextField viewport bounds."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "MiniIdeFlowUiTest (8/8 passed) and WorkspaceViewModelEditorTest (6/6 passed) (:androidApp:testDebugUnitTest @Config(sdk=[34])) verified WorkspaceScreen tap-to-open in Editor, edit & Save via WorkspaceFileSystem.writeFileBytes, + New File confined creation, traversal/duplicate rejection, binary/oversized rejections, workspace-switch epoch cancellation guards, and jump-consumption across inspector/destination switches."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "AgentTraceCardsTest (14/14 passed) and MiniIdeFlowUiTest (8/8 passed) verified Open in Editor (chat_open_in_editor_<callId>) on InlineDiffCard & read_file/apply_patch ToolCallTimelineCards and Ask Chat (editor_ask_chat_button) composer prefill with preserved history across w412dp-h915dp and w840dp-h900dp."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}

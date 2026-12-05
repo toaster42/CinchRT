@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -26,7 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,6 +40,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cinchrt.shared.agent.InlineDiffPreview
+import com.cinchrt.shared.workspace.WorkspacePathConfiner
+
+private val hunkHeaderRegex = Regex("""^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@""")
 
 /**
  * Renders a color-coded unified diff preview card with optional HITL Approve/Reject actions.
@@ -48,9 +56,16 @@ fun InlineDiffCard(
     onApprove: () -> Unit,
     onReject: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenInEditor: ((path: String, line: Int?) -> Unit)? = null,
 ) {
     val hunkWord = if (preview.hunksCount == 1) "hunk" else "hunks"
     val diffLines = preview.unifiedDiffText.lines()
+    val normalizedPath = remember(preview.path) {
+        WorkspacePathConfiner.normalizeRelativePath(preview.path, allowRoot = false).getOrNull()
+    }
+    val firstHunkLine = remember(preview.unifiedDiffText) {
+        extractFirstHunkTargetLine(preview.unifiedDiffText)
+    }
 
     Surface(
         modifier = modifier
@@ -65,7 +80,7 @@ fun InlineDiffCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -76,10 +91,12 @@ fun InlineDiffCard(
                     ),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 Surface(
                     shape = MaterialTheme.shapes.extraSmall,
                     color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 ) {
                     Text(
                         text = "+${preview.linesAdded} / -${preview.linesRemoved} (${preview.hunksCount} $hunkWord)",
@@ -88,6 +105,13 @@ fun InlineDiffCard(
                         ),
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                if (onOpenInEditor != null && normalizedPath != null) {
+                    OpenInEditorButton(
+                        callId = callId,
+                        onClick = { onOpenInEditor(normalizedPath, firstHunkLine) },
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
             }
@@ -248,4 +272,43 @@ private fun classifyDiffLineStyle(line: String): DiffLineVisualStyle = when {
         backgroundColor = Color.Transparent,
         textColor = MaterialTheme.colorScheme.onSurface,
     )
+}
+
+/**
+ * Compact action button used by chat trace cards to jump to a workspace file in the editor.
+ */
+@Composable
+internal fun OpenInEditorButton(
+    callId: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+        modifier = modifier.testTag("chat_open_in_editor_$callId"),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Code,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = "Open in Editor",
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Extracts the positive target start line from the first unified diff hunk header (`@@ -... +<line>... @@`).
+ */
+internal fun extractFirstHunkTargetLine(unifiedDiffText: String): Int? {
+    for (line in unifiedDiffText.lineSequence()) {
+        val match = hunkHeaderRegex.find(line.trimStart()) ?: continue
+        return match.groupValues[1].toIntOrNull()?.takeIf { it >= 1 }
+    }
+    return null
 }

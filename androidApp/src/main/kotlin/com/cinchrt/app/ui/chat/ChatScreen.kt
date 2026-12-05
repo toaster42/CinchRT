@@ -98,6 +98,7 @@ fun ChatScreen(
     isExpanded: Boolean,
     modifier: Modifier = Modifier,
     onOpenToolsModal: () -> Unit = {},
+    onOpenFileInEditor: ((path: String, line: Int?) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var showWebSearchKeyDialog by rememberSaveable { mutableStateOf(false) }
@@ -186,6 +187,7 @@ fun ChatScreen(
                     onApproveToolCall = viewModel::approveToolCall,
                     onRejectToolCall = viewModel::rejectToolCall,
                     onRevokeSessionTrust = viewModel::revokeSessionTrust,
+                    onOpenFileInEditor = onOpenFileInEditor,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -273,6 +275,7 @@ fun ChatScreen(
                 onApproveToolCall = viewModel::approveToolCall,
                 onRejectToolCall = viewModel::rejectToolCall,
                 onRevokeSessionTrust = viewModel::revokeSessionTrust,
+                onOpenFileInEditor = onOpenFileInEditor,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -696,6 +699,7 @@ private fun ChatConversationPane(
     onApproveToolCall: (String) -> Unit,
     onRejectToolCall: (String) -> Unit,
     onRevokeSessionTrust: () -> Unit,
+    onOpenFileInEditor: ((path: String, line: Int?) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -815,6 +819,7 @@ private fun ChatConversationPane(
                             turn = turn,
                             onApproveToolCall = onApproveToolCall,
                             onRejectToolCall = onRejectToolCall,
+                            onOpenFileInEditor = onOpenFileInEditor,
                         )
                     }
                 }
@@ -987,6 +992,7 @@ private fun ChatTurnBubble(
     onApproveToolCall: (String) -> Unit,
     onRejectToolCall: (String) -> Unit,
     onCopyMessage: ((String) -> Unit)? = null,
+    onOpenFileInEditor: ((path: String, line: Int?) -> Unit)? = null,
 ) {
     val isUser = turn.role == ChatRole.USER
     val containerColor = if (isUser) {
@@ -1098,6 +1104,7 @@ private fun ChatTurnBubble(
                                 trace = trace,
                                 onApprove = onApproveToolCall,
                                 onReject = onRejectToolCall,
+                                onOpenInEditor = onOpenFileInEditor,
                             )
                         }
                     }

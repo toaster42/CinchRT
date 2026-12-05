@@ -618,4 +618,388 @@ class AgentTraceCardsTest {
         assertEquals(2, composeRule.onAllNodesWithText("Arguments").fetchSemanticsNodes().size)
         assertEquals(2, composeRule.onAllNodesWithText("Output").fetchSemanticsNodes().size)
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun inlineDiffCard_openInEditorExtractsPathAndHunkLineAndHidesForTraversalOrNullCallbackCompact() {
+        val openedTargets = mutableListOf<Pair<String, Int?>>()
+        val validPreview = InlineDiffPreview(
+            path = "./src//Hello.kt",
+            linesAdded = 1,
+            linesRemoved = 1,
+            hunksCount = 1,
+            unifiedDiffText = """
+                --- a/src/Hello.kt
+                +++ b/src/Hello.kt
+                @@ -10,3 +12,4 @@ fun greet()
+                 fun greet() {
+                -    println("old")
+                +    println("new")
+                 }
+            """.trimIndent(),
+        )
+        val noHunkPreview = InlineDiffPreview(
+            path = "README.md",
+            linesAdded = 0,
+            linesRemoved = 0,
+            hunksCount = 0,
+            unifiedDiffText = "",
+        )
+        val traversalPreview = InlineDiffPreview(
+            path = "../secret.txt",
+            linesAdded = 1,
+            linesRemoved = 0,
+            hunksCount = 1,
+            unifiedDiffText = "@@ -1,0 +1,1 @@\n+leak",
+        )
+
+        composeRule.setContent {
+            CinchRtTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    InlineDiffCard(
+                        callId = "diff_open_1",
+                        preview = validPreview,
+                        showApprovalActions = true,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                    InlineDiffCard(
+                        callId = "diff_no_hunk",
+                        preview = noHunkPreview,
+                        showApprovalActions = false,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                    InlineDiffCard(
+                        callId = "diff_no_cb",
+                        preview = validPreview,
+                        showApprovalActions = false,
+                        onApprove = {},
+                        onReject = {},
+                    )
+                    InlineDiffCard(
+                        callId = "diff_traversal",
+                        preview = traversalPreview,
+                        showApprovalActions = false,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("chat_open_in_editor_diff_open_1").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("chat_hitl_approve_diff_open_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_hitl_reject_diff_open_1").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("chat_open_in_editor_diff_no_hunk")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+
+        assertEquals(0, composeRule.onAllNodesWithTag("chat_open_in_editor_diff_no_cb").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithTag("chat_open_in_editor_diff_traversal").fetchSemanticsNodes().size)
+        assertEquals(
+            listOf(
+                "src/Hello.kt" to 12,
+                "README.md" to null,
+            ),
+            openedTargets,
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w840dp-h900dp")
+    fun inlineDiffCard_openInEditorFitsHeaderAndPreservesApprovalActionsExpanded() {
+        val openedTargets = mutableListOf<Pair<String, Int?>>()
+        var approved = 0
+        val preview = InlineDiffPreview(
+            path = "app/Main.kt",
+            linesAdded = 2,
+            linesRemoved = 1,
+            hunksCount = 1,
+            unifiedDiffText = "@@ -3,2 +5,3 @@\n-old()\n+new()",
+        )
+
+        composeRule.setContent {
+            CinchRtTheme {
+                InlineDiffCard(
+                    callId = "diff_expanded_1",
+                    preview = preview,
+                    showApprovalActions = true,
+                    onApprove = { approved += 1 },
+                    onReject = {},
+                    onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("chat_open_in_editor_diff_expanded_1").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("chat_hitl_approve_diff_expanded_1").assertIsDisplayed().performClick()
+        assertEquals(listOf("app/Main.kt" to 5), openedTargets)
+        assertEquals(1, approved)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun toolCallTimelineCard_readFileAndApplyPatchOpenInEditorWithoutDuplicateTagCompact() {
+        val openedTargets = mutableListOf<Pair<String, Int?>>()
+        val readTrace = ToolCallTrace(
+            id = "call_read_line",
+            stepIndex = 0,
+            toolName = "read_file",
+            argumentsJson = """{"path":"src/Main.kt","startLine":18}""",
+            riskTier = ToolRiskTier.READ_ONLY,
+            approvalState = ToolApprovalState.AUTO_APPROVED,
+            status = ToolCallStatus.SUCCEEDED,
+            durationMs = 9L,
+        )
+        val readTraceNoLine = ToolCallTrace(
+            id = "call_read_invalid_line",
+            stepIndex = 1,
+            toolName = "read_file",
+            argumentsJson = """{"path":"src/Util.kt","startLine":0}""",
+            riskTier = ToolRiskTier.READ_ONLY,
+            approvalState = ToolApprovalState.AUTO_APPROVED,
+            status = ToolCallStatus.SUCCEEDED,
+            durationMs = 5L,
+        )
+        val patchWithPreview = ToolCallTrace(
+            id = "call_patch_preview",
+            stepIndex = 2,
+            toolName = "apply_patch",
+            argumentsJson = """{"path":"src/App.kt","patch":"@@ -1,2 +7,2 @@"}""",
+            riskTier = ToolRiskTier.MUTATING_FILE,
+            approvalState = ToolApprovalState.PENDING,
+            status = ToolCallStatus.PENDING_APPROVAL,
+            diffPreview = InlineDiffPreview(
+                path = "src/App.kt",
+                linesAdded = 1,
+                linesRemoved = 1,
+                hunksCount = 1,
+                unifiedDiffText = "@@ -1,2 +7,2 @@\n-old()\n+new()",
+            ),
+        )
+        val patchWithoutPreview = ToolCallTrace(
+            id = "call_patch_no_preview",
+            stepIndex = 3,
+            toolName = "apply_patch",
+            argumentsJson = """{"path":"src/Config.kt","startLine":7}""",
+            riskTier = ToolRiskTier.MUTATING_FILE,
+            approvalState = ToolApprovalState.APPROVED,
+            status = ToolCallStatus.SUCCEEDED,
+            durationMs = 11L,
+        )
+
+        composeRule.setContent {
+            CinchRtTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ToolCallTimelineCard(
+                        trace = readTrace,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                    ToolCallTimelineCard(
+                        trace = readTraceNoLine,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                    ToolCallTimelineCard(
+                        trace = patchWithPreview,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                    ToolCallTimelineCard(
+                        trace = patchWithoutPreview,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                }
+            }
+        }
+
+        // read_file is accessible without expanding details.
+        composeRule.onNodeWithTag("chat_open_in_editor_call_read_line").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("chat_open_in_editor_call_read_invalid_line")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+
+        // apply_patch with diffPreview delegates to InlineDiffCard and renders exactly 1 node.
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithTag("chat_open_in_editor_call_patch_preview").fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithTag("chat_open_in_editor_call_patch_preview")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.onNodeWithTag("chat_hitl_approve_call_patch_preview")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // apply_patch without diffPreview falls back to argumentsJson path/startLine.
+        composeRule.onNodeWithTag("chat_open_in_editor_call_patch_no_preview")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+
+        assertEquals(
+            listOf(
+                "src/Main.kt" to 18,
+                "src/Util.kt" to null,
+                "src/App.kt" to 7,
+                "src/Config.kt" to 7,
+            ),
+            openedTargets,
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w840dp-h900dp")
+    fun toolCallTimelineCard_hidesOpenInEditorForNonFileToolsAndTraversalPathsExpanded() {
+        val openedTargets = mutableListOf<Pair<String, Int?>>()
+        val nonFileAndUnsafeTraces = listOf(
+            ToolCallTrace(
+                id = "call_cmd_no_editor",
+                stepIndex = 0,
+                toolName = "run_command",
+                argumentsJson = """{"command":"cat src/Main.kt","path":"src/Main.kt"}""",
+                riskTier = ToolRiskTier.SHELL_EXEC,
+                approvalState = ToolApprovalState.APPROVED,
+                status = ToolCallStatus.SUCCEEDED,
+            ),
+            ToolCallTrace(
+                id = "call_web_no_editor",
+                stepIndex = 1,
+                toolName = "web_search",
+                argumentsJson = """{"query":"compose","path":"src/Main.kt"}""",
+                riskTier = ToolRiskTier.NETWORK_READ,
+                approvalState = ToolApprovalState.AUTO_APPROVED,
+                status = ToolCallStatus.SUCCEEDED,
+            ),
+            ToolCallTrace(
+                id = "call_fetch_no_editor",
+                stepIndex = 2,
+                toolName = "fetch_url",
+                argumentsJson = """{"url":"https://example.com","path":"src/Main.kt"}""",
+                riskTier = ToolRiskTier.NETWORK_FETCH,
+                approvalState = ToolApprovalState.APPROVED,
+                status = ToolCallStatus.SUCCEEDED,
+            ),
+            ToolCallTrace(
+                id = "call_list_no_editor",
+                stepIndex = 3,
+                toolName = "list_files",
+                argumentsJson = """{"path":"src"}""",
+                riskTier = ToolRiskTier.READ_ONLY,
+                approvalState = ToolApprovalState.AUTO_APPROVED,
+                status = ToolCallStatus.SUCCEEDED,
+            ),
+            ToolCallTrace(
+                id = "call_search_no_editor",
+                stepIndex = 4,
+                toolName = "search_files",
+                argumentsJson = """{"path":"src","query":"main"}""",
+                riskTier = ToolRiskTier.READ_ONLY,
+                approvalState = ToolApprovalState.AUTO_APPROVED,
+                status = ToolCallStatus.SUCCEEDED,
+            ),
+            ToolCallTrace(
+                id = "call_mcp_no_editor",
+                stepIndex = 5,
+                toolName = "mcp__github__get_file",
+                argumentsJson = """{"path":"src/Main.kt"}""",
+                riskTier = ToolRiskTier.MCP_EXTERNAL,
+                approvalState = ToolApprovalState.APPROVED,
+                status = ToolCallStatus.SUCCEEDED,
+            ),
+            ToolCallTrace(
+                id = "call_custom_no_editor",
+                stepIndex = 6,
+                toolName = "custom__lint_file",
+                argumentsJson = """{"path":"src/Main.kt"}""",
+                riskTier = ToolRiskTier.CUSTOM_TOOL,
+                approvalState = ToolApprovalState.APPROVED,
+                status = ToolCallStatus.SUCCEEDED,
+            ),
+            ToolCallTrace(
+                id = "call_read_traversal",
+                stepIndex = 7,
+                toolName = "read_file",
+                argumentsJson = """{"path":"../escape.kt","startLine":4}""",
+                riskTier = ToolRiskTier.READ_ONLY,
+                approvalState = ToolApprovalState.AUTO_APPROVED,
+                status = ToolCallStatus.FAILED,
+            ),
+            ToolCallTrace(
+                id = "call_patch_traversal",
+                stepIndex = 8,
+                toolName = "apply_patch",
+                argumentsJson = """{"path":"/etc/passwd"}""",
+                riskTier = ToolRiskTier.MUTATING_FILE,
+                approvalState = ToolApprovalState.PENDING,
+                status = ToolCallStatus.PENDING_APPROVAL,
+                diffPreview = InlineDiffPreview(
+                    path = "../escape.kt",
+                    linesAdded = 1,
+                    linesRemoved = 0,
+                    hunksCount = 1,
+                    unifiedDiffText = "@@ -1,0 +1,1 @@\n+x",
+                ),
+            ),
+        )
+        val validExpandedRead = ToolCallTrace(
+            id = "call_read_expanded",
+            stepIndex = 9,
+            toolName = "read_file",
+            argumentsJson = """{"path":"src/Expanded.kt","startLine":42}""",
+            riskTier = ToolRiskTier.READ_ONLY,
+            approvalState = ToolApprovalState.AUTO_APPROVED,
+            status = ToolCallStatus.SUCCEEDED,
+            durationMs = 4L,
+        )
+
+        composeRule.setContent {
+            CinchRtTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    nonFileAndUnsafeTraces.forEach { trace ->
+                        ToolCallTimelineCard(
+                            trace = trace,
+                            onApprove = {},
+                            onReject = {},
+                            onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                        )
+                    }
+                    ToolCallTimelineCard(
+                        trace = validExpandedRead,
+                        onApprove = {},
+                        onReject = {},
+                        onOpenInEditor = { path, line -> openedTargets.add(path to line) },
+                    )
+                }
+            }
+        }
+
+        nonFileAndUnsafeTraces.forEach { trace ->
+            assertEquals(
+                "Expected no Open in Editor action for ${trace.toolName} (${trace.id})",
+                0,
+                composeRule.onAllNodesWithTag("chat_open_in_editor_${trace.id}").fetchSemanticsNodes().size,
+            )
+        }
+
+        composeRule.onNodeWithTag("chat_open_in_editor_call_read_expanded")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(listOf("src/Expanded.kt" to 42), openedTargets)
+    }
 }
