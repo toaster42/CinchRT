@@ -8,8 +8,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Base64
 import androidx.core.content.ContextCompat
+import com.cinchrt.app.workspace.TermuxBridgeConstants
+import com.cinchrt.app.workspace.VerifiableCommandExecutor
 import com.cinchrt.shared.execution.CommandExecutionResult
-import com.cinchrt.shared.execution.CommandExecutor
 import com.cinchrt.shared.execution.CommandRequest
 import com.cinchrt.shared.execution.TermuxEnvironmentStatus
 import com.cinchrt.shared.execution.TermuxReadinessStatus
@@ -31,7 +32,7 @@ class TermuxCommandBridge(
     context: Context,
     private val secureRandom: SecureRandom = SecureRandom(),
     private val nanoTimeProvider: () -> Long = System::nanoTime,
-) : CommandExecutor {
+) : VerifiableCommandExecutor {
 
     private val appContext: Context = context.applicationContext ?: context
     private val externalAppsBlocked = AtomicBoolean(false)
@@ -87,7 +88,7 @@ class TermuxCommandBridge(
      * Actively probes Termux with a harmless `echo` command to confirm `allow-external-apps=true`
      * and update [TermuxEnvironmentStatus.externalAppsConfirmed] / blocked diagnostics.
      */
-    suspend fun verifyBridge(): TermuxEnvironmentStatus {
+    override suspend fun verifyBridge(): TermuxEnvironmentStatus {
         val precheck = checkEnvironment()
         if (precheck.status == TermuxReadinessStatus.TERMUX_NOT_INSTALLED ||
             precheck.status == TermuxReadinessStatus.PERMISSION_DENIED
@@ -273,7 +274,7 @@ class TermuxCommandBridge(
         const val TERMUX_PACKAGE_NAME = "com.termux"
         const val TERMUX_RUN_COMMAND_SERVICE = "com.termux.app.RunCommandService"
         const val ACTION_RUN_COMMAND = "com.termux.RUN_COMMAND"
-        const val PERMISSION_RUN_COMMAND = "com.termux.permission.RUN_COMMAND"
+        const val PERMISSION_RUN_COMMAND = TermuxBridgeConstants.PERMISSION_RUN_COMMAND
 
         const val EXTRA_PATH = "com.termux.RUN_COMMAND_PATH"
         const val EXTRA_ARGUMENTS = "com.termux.RUN_COMMAND_ARGUMENTS"
@@ -281,20 +282,21 @@ class TermuxCommandBridge(
         const val EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND"
         const val EXTRA_PENDING_INTENT = "com.termux.RUN_COMMAND_PENDING_INTENT"
 
-        const val TERMUX_HOME_DIR = "/data/data/com.termux/files/home"
-        const val TERMUX_ECHO_EXECUTABLE = "/data/data/com.termux/files/usr/bin/echo"
-        const val VERIFY_PROBE_ARG = "cinchrt-ready"
+        const val TERMUX_HOME_DIR = TermuxBridgeConstants.TERMUX_HOME_DIR
+        const val TERMUX_ECHO_EXECUTABLE = TermuxBridgeConstants.TERMUX_ECHO_EXECUTABLE
+        const val VERIFY_PROBE_ARG = TermuxBridgeConstants.VERIFY_PROBE_ARG
 
         const val ALLOW_EXTERNAL_APPS_SETUP_COMMAND =
-            "mkdir -p ~/.termux && echo \"allow-external-apps=true\" >> ~/.termux/termux.properties && termux-reload-settings"
+            TermuxBridgeConstants.ALLOW_EXTERNAL_APPS_SETUP_COMMAND
 
         const val MIN_TIMEOUT_MS = 1_000L
         const val DEFAULT_TIMEOUT_MS = 60_000L
         const val MAX_TIMEOUT_MS = 300_000L
-        const val VERIFY_TIMEOUT_MS = 10_000L
+        const val VERIFY_TIMEOUT_MS = TermuxBridgeConstants.VERIFY_TIMEOUT_MS
 
         const val TERMUX_ERR_OK = -1
-        const val TERMUX_ERR_EXTERNAL_APPS_DISABLED = 2
+        const val TERMUX_ERR_EXTERNAL_APPS_DISABLED =
+            TermuxBridgeConstants.TERMUX_ERR_EXTERNAL_APPS_DISABLED
         const val ERROR_INVALID_REQUEST = 1001
         const val ERROR_SERVICE_START_FAILED = 1002
 

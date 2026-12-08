@@ -4,19 +4,9 @@ import android.content.Context
 import android.util.Base64
 import com.cinchrt.app.models.AesGcmKeyProvider
 import com.cinchrt.app.models.AndroidKeyStoreKeyProvider
+import com.cinchrt.app.models.SecretTokenValidator
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
-
-/**
- * Storage contract for an optional Brave Search API key plus log/error secret redaction.
- */
-interface WebSearchTokenStore {
-    fun saveToken(token: String)
-    fun getToken(): String?
-    fun clearToken()
-    fun hasToken(): Boolean
-    fun redactSecrets(text: String): String
-}
 
 /**
  * Encrypts and stores the Brave Search API key in `MODE_PRIVATE` SharedPreferences using
@@ -36,13 +26,10 @@ class KeystoreWebSearchTokenStore @JvmOverloads constructor(
     private val lock = Any()
 
     override fun saveToken(token: String) {
-        val normalized = token.trim()
-        if (normalized.isEmpty()) {
+        val normalized = SecretTokenValidator.normalizeOrNull(token, INVALID_TOKEN_MESSAGE)
+        if (normalized == null) {
             clearToken()
             return
-        }
-        require(normalized.all { it in '\u0021'..'\u007e' }) {
-            INVALID_TOKEN_MESSAGE
         }
 
         synchronized(lock) {
@@ -100,13 +87,12 @@ class KeystoreWebSearchTokenStore @JvmOverloads constructor(
 
     override fun redactSecrets(text: String): String {
         if (text.isEmpty()) return text
-        var sanitized = text
         val activeToken = runCatching { getToken() }.getOrNull()
-        if (!activeToken.isNullOrBlank()) {
-            sanitized = sanitized.replace(activeToken, REDACTED_MARKER)
-        }
-        sanitized = SUBSCRIPTION_TOKEN_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        return sanitized
+        val sanitized = SecretTokenValidator.redactLiteralSecrets(text, listOfNotNull(activeToken))
+        return SecretTokenValidator.X_SUBSCRIPTION_TOKEN_HEADER_REGEX.replace(
+            sanitized,
+            "$1${SecretTokenValidator.REDACTED_MARKER}",
+        )
     }
 
     companion object {
@@ -117,11 +103,8 @@ class KeystoreWebSearchTokenStore @JvmOverloads constructor(
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
-        internal const val REDACTED_MARKER = "[REDACTED]"
+        internal const val REDACTED_MARKER = SecretTokenValidator.REDACTED_MARKER
         private const val INVALID_TOKEN_MESSAGE =
             "Web search API key must contain only printable non-whitespace ASCII characters."
-
-        private val SUBSCRIPTION_TOKEN_HEADER_REGEX =
-            Regex("(?i)(X-Subscription-Token\\s*:\\s*)\\S+")
     }
 }

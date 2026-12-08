@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.cinchrt.app.models.AndroidModelFileTransfer
 import com.cinchrt.app.models.AndroidSafOutputStreamSink
 import com.cinchrt.app.models.HfTokenStore
 import com.cinchrt.app.models.ModelDownloadManager
@@ -35,6 +36,8 @@ import com.cinchrt.app.models.SafSourceMetadata
 import com.cinchrt.app.models.SafStreamSource
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
 import com.cinchrt.app.storage.InstalledModelsRepository
+import com.cinchrt.app.ui.platform.LocalPlatformUiActions
+import com.cinchrt.app.ui.rememberAndroidPlatformUiActions
 import com.cinchrt.shared.catalog.CatalogLoader
 import com.cinchrt.shared.model.InstalledModelRecord
 import com.cinchrt.shared.model.ModelPathSanitizer
@@ -120,7 +123,10 @@ class ModelsScreenExportCallbackTest {
         val restorationTester = StateRestorationTester(composeRule)
         restorationTester.setContent {
             MaterialTheme {
-                CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides registryOwner,
+                    LocalPlatformUiActions provides rememberAndroidPlatformUiActions(),
+                ) {
                     ModelsScreen(
                         viewModel = activeViewModel,
                         isExpanded = true,
@@ -206,7 +212,10 @@ class ModelsScreenExportCallbackTest {
         val viewModel = createViewModel(repo)
         composeRule.setContent {
             MaterialTheme {
-                CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+                CompositionLocalProvider(
+                    LocalActivityResultRegistryOwner provides registryOwner,
+                    LocalPlatformUiActions provides rememberAndroidPlatformUiActions(),
+                ) {
                     ModelsScreen(
                         viewModel = viewModel,
                         isExpanded = true,
@@ -275,9 +284,8 @@ class ModelsScreenExportCallbackTest {
             memoryMonitor = FixedMemoryMonitor(totalRamMb = 12_288L, availableRamMb = 6_400L),
             hfTokenStore = store,
             installedModelsRepository = repo,
-            modelDownloadManager = downloadManager,
-            safModelImporter = safImporter,
-            safModelExporter = safExporter,
+            modelDownloadController = downloadManager,
+            modelFileTransfer = AndroidModelFileTransfer(safImporter, safExporter),
         )
     }
 

@@ -302,20 +302,20 @@ class ChatAndBenchmarkUiTest {
             memoryMonitor = container.memoryMonitor,
             hfTokenStore = tokenStore,
             installedModelsRepository = container.installedModelsRepository,
-            modelDownloadManager = container.modelDownloadManager,
-            safModelImporter = container.safModelImporter,
+            modelDownloadController = container.modelDownloadManager,
+            modelFileTransfer = container.modelFileTransfer,
         )
 
         safSource.nextMetadata = SafSourceMetadata("unsupported.gguf", 100L)
         safSource.nextBytes = byteArrayOf(1, 2, 3)
-        modelsViewModel.importLocalModel(Uri.parse("content://test/unsupported.gguf"))
+        modelsViewModel.importLocalModel("content://test/unsupported.gguf")
         waitForMainLooperCondition {
             modelsViewModel.uiState.value.errorMessage?.contains(".litertlm") == true
         }
 
         safSource.nextMetadata = SafSourceMetadata("local-coder.litertlm", 64L)
         safSource.nextBytes = "litertlm-local-test-payload".toByteArray()
-        modelsViewModel.importLocalModel(Uri.parse("content://test/local-coder.litertlm"))
+        modelsViewModel.importLocalModel("content://test/local-coder.litertlm")
         waitForMainLooperCondition {
             container.installedModelsRepository.models.value.isNotEmpty()
         }

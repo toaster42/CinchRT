@@ -11,18 +11,6 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Storage contract for an optional Hugging Face Personal Access Token (PAT)
- * plus log/error secret redaction.
- */
-interface HfTokenStore {
-    fun saveToken(token: String)
-    fun getToken(): String?
-    fun clearToken()
-    fun hasToken(): Boolean
-    fun redactSecrets(text: String): String
-}
-
-/**
  * Abstraction over AES-256-GCM secret key provisioning, defaulting to [AndroidKeyStoreKeyProvider]
  * on Android devices and replaceable in JVM/Robolectric tests without AndroidKeyStore JCE.
  */
@@ -95,13 +83,10 @@ class KeystoreHfTokenStore @JvmOverloads constructor(
     private val lock = Any()
 
     override fun saveToken(token: String) {
-        val normalized = token.trim()
-        if (normalized.isEmpty()) {
+        val normalized = SecretTokenValidator.normalizeOrNull(token, INVALID_TOKEN_MESSAGE)
+        if (normalized == null) {
             clearToken()
             return
-        }
-        require(normalized.all { it in '\u0021'..'\u007e' }) {
-            INVALID_TOKEN_MESSAGE
         }
 
         synchronized(lock) {
@@ -159,13 +144,13 @@ class KeystoreHfTokenStore @JvmOverloads constructor(
 
     override fun redactSecrets(text: String): String {
         if (text.isEmpty()) return text
-        var sanitized = text
         val activeToken = runCatching { getToken() }.getOrNull()
-        if (!activeToken.isNullOrBlank()) {
-            sanitized = sanitized.replace(activeToken, REDACTED_MARKER)
-        }
-        sanitized = BEARER_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        sanitized = HF_TOKEN_PATTERN_REGEX.replace(sanitized, REDACTED_MARKER)
+        var sanitized = SecretTokenValidator.redactLiteralSecrets(text, listOfNotNull(activeToken))
+        sanitized = BEARER_HEADER_REGEX.replace(sanitized, "$1${SecretTokenValidator.REDACTED_MARKER}")
+        sanitized = SecretTokenValidator.HF_TOKEN_PATTERN_REGEX.replace(
+            sanitized,
+            SecretTokenValidator.REDACTED_MARKER,
+        )
         return sanitized
     }
 
@@ -177,11 +162,9 @@ class KeystoreHfTokenStore @JvmOverloads constructor(
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
-        private const val REDACTED_MARKER = "[REDACTED]"
         private const val INVALID_TOKEN_MESSAGE =
             "Hugging Face token must contain only printable non-whitespace ASCII characters."
 
         private val BEARER_HEADER_REGEX = Regex("(?i)(Bearer\\s+)\\S+")
-        private val HF_TOKEN_PATTERN_REGEX = Regex("hf_[A-Za-z0-9_-]{8,}")
     }
 }

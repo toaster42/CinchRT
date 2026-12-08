@@ -4,20 +4,9 @@ import android.content.Context
 import android.util.Base64
 import com.cinchrt.app.models.AesGcmKeyProvider
 import com.cinchrt.app.models.AndroidKeyStoreKeyProvider
+import com.cinchrt.app.models.SecretTokenValidator
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
-
-/**
- * Storage contract for an optional Git HTTPS Personal Access Token (PAT)
- * plus log/error secret redaction.
- */
-interface GitTokenStore {
-    fun saveToken(token: String)
-    fun getToken(): String?
-    fun clearToken()
-    fun hasToken(): Boolean
-    fun redactSecrets(text: String): String
-}
 
 /**
  * Encrypts and stores the Git HTTPS PAT in `MODE_PRIVATE` SharedPreferences using
@@ -37,13 +26,10 @@ class KeystoreGitTokenStore @JvmOverloads constructor(
     private val lock = Any()
 
     override fun saveToken(token: String) {
-        val normalized = token.trim()
-        if (normalized.isEmpty()) {
+        val normalized = SecretTokenValidator.normalizeOrNull(token, INVALID_TOKEN_MESSAGE)
+        if (normalized == null) {
             clearToken()
             return
-        }
-        require(normalized.all { it in '\u0021'..'\u007e' }) {
-            INVALID_TOKEN_MESSAGE
         }
 
         synchronized(lock) {
@@ -101,26 +87,32 @@ class KeystoreGitTokenStore @JvmOverloads constructor(
 
     override fun redactSecrets(text: String): String {
         if (text.isEmpty()) return text
-        var sanitized = text
         val activeToken = runCatching { getToken() }.getOrNull()
-        if (!activeToken.isNullOrBlank()) {
-            sanitized = sanitized.replace(activeToken, REDACTED_MARKER)
-            val basicCredentialsBytes = "x-access-token:$activeToken".toByteArray(Charsets.UTF_8)
-            val encodedBasicCredentials = try {
-                Base64.encodeToString(basicCredentialsBytes, Base64.NO_WRAP)
-            } finally {
-                basicCredentialsBytes.fill(0)
-            }
-            if (encodedBasicCredentials.isNotBlank()) {
-                sanitized = sanitized.replace(encodedBasicCredentials, REDACTED_MARKER)
+        val literals = buildList {
+            if (!activeToken.isNullOrBlank()) {
+                add(activeToken)
+                val basicCredentialsBytes = "x-access-token:$activeToken".toByteArray(Charsets.UTF_8)
+                val encodedBasicCredentials = try {
+                    Base64.encodeToString(basicCredentialsBytes, Base64.NO_WRAP)
+                } finally {
+                    basicCredentialsBytes.fill(0)
+                }
+                if (encodedBasicCredentials.isNotBlank()) {
+                    add(encodedBasicCredentials)
+                }
             }
         }
-        sanitized = AUTHORIZATION_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        sanitized = BEARER_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        sanitized = EMBEDDED_URL_CREDS_REGEX.replace(sanitized) { match ->
-            "${match.groupValues[1]}$REDACTED_MARKER@"
-        }
-        sanitized = GIT_PAT_PATTERN_REGEX.replace(sanitized, REDACTED_MARKER)
+        val literalRedacted = SecretTokenValidator.redactLiteralSecrets(text, literals)
+        var sanitized = SecretTokenValidator.redactCommonPatterns(
+            text = literalRedacted,
+            includeUrlCreds = true,
+            includeApiKeyHeaders = false,
+            includeKnownTokenPatterns = false,
+        )
+        sanitized = SecretTokenValidator.GIT_PAT_PATTERN_REGEX.replace(
+            sanitized,
+            SecretTokenValidator.REDACTED_MARKER,
+        )
         return sanitized
     }
 
@@ -132,16 +124,7 @@ class KeystoreGitTokenStore @JvmOverloads constructor(
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
-        private const val REDACTED_MARKER = "[REDACTED]"
         private const val INVALID_TOKEN_MESSAGE =
             "Git token must contain only printable non-whitespace ASCII characters."
-
-        private val AUTHORIZATION_HEADER_REGEX =
-            Regex("(?i)(Authorization\\s*:\\s*(?:Basic|Bearer)\\s+)\\S+")
-        private val BEARER_HEADER_REGEX = Regex("(?i)(Bearer\\s+)\\S+")
-        private val EMBEDDED_URL_CREDS_REGEX =
-            Regex("(?i)(https?://)[^:\\s/@]+:[^@\\s/]+@")
-        private val GIT_PAT_PATTERN_REGEX =
-            Regex("(?:github_pat_[A-Za-z0-9_]{6,}|gh[pousr]_[A-Za-z0-9_]{6,}|glpat-[A-Za-z0-9_-]{6,})")
     }
 }
