@@ -4,30 +4,10 @@ import android.content.Context
 import android.util.Base64
 import com.cinchrt.app.models.AesGcmKeyProvider
 import com.cinchrt.app.models.AndroidKeyStoreKeyProvider
+import com.cinchrt.app.models.SecretTokenValidator
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
-
-/**
- * Storage contract for multiple named MCP server and custom tool secrets,
- * masked UI hints, and log/error secret redaction.
- */
-interface ToolSecretStore {
-    fun saveSecret(secretId: String, value: String)
-    fun getSecret(secretId: String): String?
-    fun clearSecret(secretId: String)
-    fun hasSecret(secretId: String): Boolean
-    fun maskedSecret(secretId: String): String?
-    fun redactSecrets(text: String): String
-}
-
-/**
- * Canonical secret identifier builders shared by MCP server and custom tool callers.
- */
-object ToolSecretIds {
-    fun mcpServer(serverId: String): String = "mcp:$serverId"
-    fun customTool(toolId: String): String = "custom:$toolId"
-}
 
 /**
  * Encrypts and stores multiple tool secrets in `MODE_PRIVATE` SharedPreferences using
@@ -48,13 +28,10 @@ class KeystoreToolSecretStore @JvmOverloads constructor(
 
     override fun saveSecret(secretId: String, value: String) {
         val prefKey = prefKeyFor(secretId)
-        val normalized = value.trim()
-        if (normalized.isEmpty()) {
+        val normalized = SecretTokenValidator.normalizeOrNull(value, INVALID_SECRET_MESSAGE)
+        if (normalized == null) {
             clearSecret(secretId)
             return
-        }
-        require(normalized.all { it in '\u0021'..'\u007e' }) {
-            INVALID_SECRET_MESSAGE
         }
 
         synchronized(lock) {
@@ -97,36 +74,26 @@ class KeystoreToolSecretStore @JvmOverloads constructor(
 
     override fun hasSecret(secretId: String): Boolean = getSecret(secretId) != null
 
-    override fun maskedSecret(secretId: String): String? {
-        val secret = getSecret(secretId) ?: return null
-        return if (secret.length <= SHORT_SECRET_MAX_LENGTH) {
-            MASK_SHORT
-        } else {
-            "${secret.take(3)}$MASK_MIDDLE${secret.takeLast(4)}"
-        }
-    }
+    override fun maskedSecret(secretId: String): String? =
+        SecretTokenValidator.maskSecret(getSecret(secretId))
 
     override fun redactSecrets(text: String): String {
         if (text.isEmpty()) return text
-        var sanitized = text
         val activeSecrets = synchronized(lock) {
             prefs.all.entries
                 .asSequence()
                 .filter { (key, value) -> key.startsWith(PREF_KEY_PREFIX) && value is String }
                 .mapNotNull { (_, value) -> decryptEntry(value as String) }
                 .filter { it.isNotBlank() }
-                .distinct()
-                .sortedByDescending { it.length }
                 .toList()
         }
-        for (secret in activeSecrets) {
-            sanitized = sanitized.replace(secret, REDACTED_MARKER)
-        }
-        sanitized = AUTHORIZATION_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        sanitized = BEARER_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        sanitized = X_API_KEY_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        sanitized = X_SUBSCRIPTION_TOKEN_HEADER_REGEX.replace(sanitized, "$1$REDACTED_MARKER")
-        return sanitized
+        return SecretTokenValidator.redactSecrets(
+            text = text,
+            activeSecrets = activeSecrets,
+            includeUrlCreds = false,
+            includeApiKeyHeaders = true,
+            includeKnownTokenPatterns = false,
+        )
     }
 
     private fun decryptEntry(raw: String?): String? {
@@ -178,19 +145,9 @@ class KeystoreToolSecretStore @JvmOverloads constructor(
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_IV_LENGTH_BYTES = 12
         private const val GCM_TAG_LENGTH_BITS = 128
-        private const val SHORT_SECRET_MAX_LENGTH = 8
-        private const val MASK_SHORT = "••••••••"
-        private const val MASK_MIDDLE = "••••••"
-        internal const val REDACTED_MARKER = "[REDACTED]"
+        internal const val REDACTED_MARKER = SecretTokenValidator.REDACTED_MARKER
         private const val INVALID_SECRET_ID_MESSAGE = "Secret ID must not be blank."
         private const val INVALID_SECRET_MESSAGE =
             "Tool secret must contain only printable non-whitespace ASCII characters."
-
-        private val AUTHORIZATION_HEADER_REGEX =
-            Regex("(?i)(Authorization\\s*:\\s*(?:Bearer|Basic)\\s+)\\S+")
-        private val BEARER_HEADER_REGEX = Regex("(?i)(Bearer\\s+)\\S+")
-        private val X_API_KEY_HEADER_REGEX = Regex("(?i)(X-API-Key\\s*:\\s*)\\S+")
-        private val X_SUBSCRIPTION_TOKEN_HEADER_REGEX =
-            Regex("(?i)(X-Subscription-Token\\s*:\\s*)\\S+")
     }
 }

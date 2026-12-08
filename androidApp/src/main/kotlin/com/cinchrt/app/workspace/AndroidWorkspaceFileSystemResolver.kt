@@ -9,17 +9,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
 /**
- * Resolves the appropriate [WorkspaceFileSystem] driver for a [WorkspaceRecord].
- *
- * Uses [SafWorkspaceFileSystem] for [WorkspaceBacking.SAF_TREE] or [WorkspaceBacking.TERMUX_POSIX]
- * workspaces with a linked `safTreeUri`, and falls back to [TermuxBridgeWorkspaceFileSystem]
- * for [WorkspaceBacking.TERMUX_POSIX] workspaces without a `safTreeUri`.
+ * Android [WorkspaceFileSystemResolver] selecting [SafWorkspaceFileSystem] for [WorkspaceBacking.SAF_TREE]
+ * or [WorkspaceBacking.TERMUX_POSIX] workspaces with a linked `safTreeUri`, and falling back to
+ * [TermuxBridgeWorkspaceFileSystem] for [WorkspaceBacking.TERMUX_POSIX] workspaces without a `safTreeUri`.
  */
-class WorkspaceFileSystemResolver(
+class AndroidWorkspaceFileSystemResolver(
     private val safRootProvider: SafTreeRootProvider,
     private val commandExecutor: CommandExecutor,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : WorkspaceFileSystemResolver {
     constructor(
         context: Context,
         commandExecutor: CommandExecutor,
@@ -30,7 +28,7 @@ class WorkspaceFileSystemResolver(
         ioDispatcher = ioDispatcher,
     )
 
-    fun resolve(workspace: WorkspaceRecord): Result<WorkspaceFileSystem> = runCatching {
+    override fun resolve(workspace: WorkspaceRecord): Result<WorkspaceFileSystem> = runCatching {
         val linkedSafUri = workspace.safTreeUri?.takeIf { it.isNotBlank() }
         when (workspace.backing) {
             WorkspaceBacking.SAF_TREE -> {

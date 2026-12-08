@@ -5,15 +5,6 @@ import android.content.Context
 import android.os.Debug
 
 /**
- * Provides device-level RAM capacity and current process memory consumption in megabytes (MiB).
- */
-interface DeviceMemoryMonitor {
-    fun deviceTotalRamMb(): Long
-    fun deviceAvailableRamMb(): Long
-    fun currentProcessMemoryMb(): Long
-}
-
-/**
  * Android [DeviceMemoryMonitor] backed by [ActivityManager.MemoryInfo], [Debug] native/PSS
  * counters, and JVM [Runtime] heap metrics.
  */
@@ -21,7 +12,7 @@ class AndroidDeviceMemoryMonitor(
     context: Context,
     private val runtime: Runtime = Runtime.getRuntime(),
     private val nativeHeapAllocatedBytes: () -> Long = { Debug.getNativeHeapAllocatedSize() },
-    private val processPssKb: () -> Long = { runCatching { Debug.getPss() }.getOrDefault(0L) }
+    private val processPssKb: () -> Long = { runCatching { Debug.getPss() }.getOrDefault(0L) },
 ) : DeviceMemoryMonitor {
 
     private val appContext: Context = context.applicationContext ?: context

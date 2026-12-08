@@ -141,7 +141,7 @@ class MiniIdeFlowUiTest {
                     activity,
                     container.viewModelFactory,
                 )[WorkspaceViewModel::class.java]
-                vm.openSafFolder(Uri.parse(treeUri), "CompactRepo")
+                vm.openSafFolder(treeUri, "CompactRepo")
             }
 
             composeRule.onNodeWithTag("workspace_tab_files").performScrollTo().assertIsDisplayed()
@@ -198,7 +198,7 @@ class MiniIdeFlowUiTest {
                     activity,
                     container.viewModelFactory,
                 )[WorkspaceViewModel::class.java]
-                vm.openSafFolder(Uri.parse(treeUri), "NewFileRepo")
+                vm.openSafFolder(treeUri, "NewFileRepo")
             }
 
             composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -283,7 +283,7 @@ class MiniIdeFlowUiTest {
                     activity,
                     container.viewModelFactory,
                 )[WorkspaceViewModel::class.java]
-                vm.openSafFolder(Uri.parse(treeUri), "LimitsRepo")
+                vm.openSafFolder(treeUri, "LimitsRepo")
             }
 
             composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
@@ -349,8 +349,8 @@ class MiniIdeFlowUiTest {
                     activity,
                     container.viewModelFactory,
                 )[WorkspaceViewModel::class.java]
-                vm.openSafFolder(Uri.parse(treeUri2), "RepoTwo")
-                vm.openSafFolder(Uri.parse(treeUri1), "RepoOne")
+                vm.openSafFolder(treeUri2, "RepoTwo")
+                vm.openSafFolder(treeUri1, "RepoOne")
             }
 
             composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -423,7 +423,7 @@ class MiniIdeFlowUiTest {
                     activity,
                     container.viewModelFactory,
                 )[WorkspaceViewModel::class.java]
-                vm.openSafFolder(Uri.parse(treeUri), "JumpFlowRepo")
+                vm.openSafFolder(treeUri, "JumpFlowRepo")
             }
 
             composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -528,7 +528,7 @@ class MiniIdeFlowUiTest {
                     activity,
                     container.viewModelFactory,
                 )[WorkspaceViewModel::class.java]
-                vm.openSafFolder(Uri.parse(treeUri), "CompactJumpRepo")
+                vm.openSafFolder(treeUri, "CompactJumpRepo")
             }
 
             composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)

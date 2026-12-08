@@ -33,31 +33,6 @@ class AndroidSafOutputStreamSink(context: Context) : SafOutputStreamSink {
         runCatching { appContext.contentResolver.openOutputStream(uri) }.getOrNull()
 }
 
-/**
- * Streaming export progress snapshot for an installed model bundle.
- */
-data class ModelExportProgress(
-    val modelId: String,
-    val bytesWritten: Long,
-    val totalBytes: Long,
-) {
-    val fraction: Float
-        get() = if (totalBytes > 0L) {
-            (bytesWritten.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-}
-
-/**
- * Result metadata returned after a successful streaming SAF model export.
- */
-data class ModelExportResult(
-    val modelId: String,
-    val bytesWritten: Long,
-    val sha256: String,
-)
-
 class SafExportException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /**

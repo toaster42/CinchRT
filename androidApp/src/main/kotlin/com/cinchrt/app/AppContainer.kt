@@ -10,6 +10,7 @@ import com.cinchrt.app.mcp.CompositeMcpClientTransport
 import com.cinchrt.app.mcp.McpServersRepository
 import com.cinchrt.app.mcp.OkHttpMcpHttpTransport
 import com.cinchrt.app.mcp.TermuxStdioMcpTransport
+import com.cinchrt.app.models.AndroidModelFileTransfer
 import com.cinchrt.app.models.AndroidSafOutputStreamSink
 import com.cinchrt.app.models.AndroidSafStreamSource
 import com.cinchrt.app.models.HfAuthClient
@@ -17,13 +18,16 @@ import com.cinchrt.app.models.HfTokenStore
 import com.cinchrt.app.models.KeystoreHfTokenStore
 import com.cinchrt.app.models.ModelDownloadManager
 import com.cinchrt.app.models.ModelDownloadWorker
+import com.cinchrt.app.models.ModelFileTransfer
 import com.cinchrt.app.models.SafModelExporter
 import com.cinchrt.app.models.SafModelImporter
 import com.cinchrt.app.models.SafOutputStreamSink
 import com.cinchrt.app.models.SafStreamSource
 import com.cinchrt.app.runtime.AndroidDeviceMemoryMonitor
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
+import com.cinchrt.app.runtime.LiteRtLmBackendEngineFactory
 import com.cinchrt.app.runtime.LiteRtLmInferenceEngine
+import com.cinchrt.app.runtime.SdkLiteRtLmClient
 import com.cinchrt.app.storage.BenchmarkHistoryStore
 import com.cinchrt.app.storage.InstalledModelsRepository
 import com.cinchrt.app.termux.TermuxCommandBridge
@@ -43,12 +47,17 @@ import com.cinchrt.app.web.KeystoreWebSearchTokenStore
 import com.cinchrt.app.web.OkHttpWebPageFetcher
 import com.cinchrt.app.web.OkHttpWebSearchProvider
 import com.cinchrt.app.web.WebSearchTokenStore
+import com.cinchrt.app.workspace.AndroidDocumentOutputWriter
 import com.cinchrt.app.workspace.AndroidSafTreeRootProvider
+import com.cinchrt.app.workspace.AndroidWorkspaceFileSystemResolver
+import com.cinchrt.app.workspace.AndroidWorkspaceFolderBridge
 import com.cinchrt.app.workspace.CommandHistoryStore
+import com.cinchrt.app.workspace.DocumentOutputWriter
 import com.cinchrt.app.workspace.GitTokenStore
 import com.cinchrt.app.workspace.KeystoreGitTokenStore
 import com.cinchrt.app.workspace.SafTreeRootProvider
 import com.cinchrt.app.workspace.WorkspaceFileSystemResolver
+import com.cinchrt.app.workspace.WorkspaceFolderBridge
 import com.cinchrt.app.workspace.WorkspacesRepository
 import com.cinchrt.shared.benchmark.BenchmarkRunner
 import com.cinchrt.shared.benchmark.ToolCallProbeSuite
@@ -93,6 +102,7 @@ class AppContainer internal constructor(
     val modelDownloadManager: ModelDownloadManager,
     val safModelImporter: SafModelImporter,
     val safModelExporter: SafModelExporter,
+    val modelFileTransfer: ModelFileTransfer,
     val inferenceEngine: InferenceEngine,
     val toolCallProbeSuite: ToolCallProbeSuite,
     val chatSessionController: ChatSessionController,
@@ -103,6 +113,8 @@ class AppContainer internal constructor(
     val gitTokenStore: GitTokenStore,
     val safTreeRootProvider: SafTreeRootProvider,
     val workspaceFileSystemResolver: WorkspaceFileSystemResolver,
+    val workspaceFolderBridge: WorkspaceFolderBridge,
+    val documentOutputWriter: DocumentOutputWriter,
     val gitWorkflowService: GitWorkflowService,
     val connectivityProvider: NetworkConnectivityProvider,
     val webSearchTokenStore: WebSearchTokenStore,
@@ -151,10 +163,16 @@ class AppContainer internal constructor(
                 context = appContext,
                 modelsDir = modelsDir,
             )
-            val inferenceEngine = LiteRtLmInferenceEngine.create(
-                context = appContext,
-                memoryMonitor = memoryMonitor,
-                ioDispatcher = Dispatchers.IO,
+            val modelFileTransfer = AndroidModelFileTransfer(
+                safModelImporter = safModelImporter,
+                safModelExporter = safModelExporter,
+            )
+            val inferenceEngine = LiteRtLmInferenceEngine(
+                factory = LiteRtLmBackendEngineFactory(
+                    client = SdkLiteRtLmClient(appContext),
+                    memoryMonitor = memoryMonitor,
+                    ioDispatcher = Dispatchers.IO,
+                ),
             )
             val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val benchmarkRunner = BenchmarkRunner(engine = inferenceEngine)
@@ -175,11 +193,13 @@ class AppContainer internal constructor(
                 secretRedactor = combinedRedactor,
             )
             val safTreeRootProvider = AndroidSafTreeRootProvider(appContext)
-            val workspaceFileSystemResolver = WorkspaceFileSystemResolver(
+            val workspaceFileSystemResolver = AndroidWorkspaceFileSystemResolver(
                 safRootProvider = safTreeRootProvider,
                 commandExecutor = commandExecutor,
                 ioDispatcher = Dispatchers.IO,
             )
+            val workspaceFolderBridge = AndroidWorkspaceFolderBridge(appContext)
+            val documentOutputWriter = AndroidDocumentOutputWriter(appContext)
             val gitWorkflowService = GitWorkflowService(
                 executor = commandExecutor,
                 secretRedactor = combinedRedactor,
@@ -249,6 +269,7 @@ class AppContainer internal constructor(
                 modelDownloadManager = modelDownloadManager,
                 safModelImporter = safModelImporter,
                 safModelExporter = safModelExporter,
+                modelFileTransfer = modelFileTransfer,
                 inferenceEngine = inferenceEngine,
                 toolCallProbeSuite = ToolCallProbeSuite,
                 chatSessionController = chatSessionController,
@@ -259,6 +280,8 @@ class AppContainer internal constructor(
                 gitTokenStore = gitTokenStore,
                 safTreeRootProvider = safTreeRootProvider,
                 workspaceFileSystemResolver = workspaceFileSystemResolver,
+                workspaceFolderBridge = workspaceFolderBridge,
+                documentOutputWriter = documentOutputWriter,
                 gitWorkflowService = gitWorkflowService,
                 connectivityProvider = connectivityProvider,
                 webSearchTokenStore = webSearchTokenStore,
@@ -303,6 +326,9 @@ class AppContainer internal constructor(
             mcpTransport: McpClientTransport? = null,
             customShellExecutor: CustomShellExecutor? = null,
             customWebhookExecutor: CustomWebhookExecutor? = null,
+            modelFileTransfer: ModelFileTransfer? = null,
+            workspaceFolderBridge: WorkspaceFolderBridge? = null,
+            documentOutputWriter: DocumentOutputWriter? = null,
         ): AppContainer {
             val appContext = context.applicationContext ?: context
             filesDir.mkdirs()
@@ -327,6 +353,10 @@ class AppContainer internal constructor(
                 modelsDir = modelsDir,
                 outputStreamSink = safOutputStreamSink,
             )
+            val resolvedModelFileTransfer = modelFileTransfer ?: AndroidModelFileTransfer(
+                safModelImporter = safModelImporter,
+                safModelExporter = safModelExporter,
+            )
             val appScope = CoroutineScope(SupervisorJob() + mainDispatcher)
             val workspacesRepository = WorkspacesRepository(filesDir)
             val mcpServersRepository = McpServersRepository(filesDir)
@@ -340,11 +370,15 @@ class AppContainer internal constructor(
                 filesDir = filesDir,
                 secretRedactor = combinedRedactor,
             )
-            val workspaceFileSystemResolver = WorkspaceFileSystemResolver(
+            val workspaceFileSystemResolver = AndroidWorkspaceFileSystemResolver(
                 safRootProvider = safTreeRootProvider,
                 commandExecutor = commandExecutor,
                 ioDispatcher = Dispatchers.IO,
             )
+            val resolvedWorkspaceFolderBridge = workspaceFolderBridge
+                ?: AndroidWorkspaceFolderBridge(appContext)
+            val resolvedDocumentOutputWriter = documentOutputWriter
+                ?: AndroidDocumentOutputWriter(appContext)
             val gitWorkflowService = GitWorkflowService(
                 executor = commandExecutor,
                 secretRedactor = combinedRedactor,
@@ -411,6 +445,7 @@ class AppContainer internal constructor(
                 modelDownloadManager = modelDownloadManager,
                 safModelImporter = safModelImporter,
                 safModelExporter = safModelExporter,
+                modelFileTransfer = resolvedModelFileTransfer,
                 inferenceEngine = inferenceEngine,
                 toolCallProbeSuite = ToolCallProbeSuite,
                 chatSessionController = chatSessionController,
@@ -421,6 +456,8 @@ class AppContainer internal constructor(
                 gitTokenStore = gitTokenStore,
                 safTreeRootProvider = safTreeRootProvider,
                 workspaceFileSystemResolver = workspaceFileSystemResolver,
+                workspaceFolderBridge = resolvedWorkspaceFolderBridge,
+                documentOutputWriter = resolvedDocumentOutputWriter,
                 gitWorkflowService = gitWorkflowService,
                 connectivityProvider = connectivityProvider,
                 webSearchTokenStore = webSearchTokenStore,
@@ -560,9 +597,8 @@ internal class CinchRtViewModelFactory(
             memoryMonitor = container.memoryMonitor,
             hfTokenStore = container.hfTokenStore,
             installedModelsRepository = container.installedModelsRepository,
-            modelDownloadManager = container.modelDownloadManager,
-            safModelImporter = container.safModelImporter,
-            safModelExporter = container.safModelExporter,
+            modelDownloadController = container.modelDownloadManager,
+            modelFileTransfer = container.modelFileTransfer,
         ) as T
 
         modelClass.isAssignableFrom(ChatViewModel::class.java) -> ChatViewModel(
@@ -585,15 +621,16 @@ internal class CinchRtViewModelFactory(
             chatSessionController = container.chatSessionController,
             cacheDir = container.cacheDir,
             deviceModelName = container.deviceModelName,
+            documentOutputWriter = container.documentOutputWriter,
         ) as T
 
         modelClass.isAssignableFrom(WorkspaceViewModel::class.java) -> WorkspaceViewModel(
-            appContext = container.appContext,
             commandExecutor = container.commandExecutor,
             workspacesRepository = container.workspacesRepository,
             commandHistoryStore = container.commandHistoryStore,
             gitTokenStore = container.gitTokenStore,
             workspaceFileSystemResolver = container.workspaceFileSystemResolver,
+            workspaceFolderBridge = container.workspaceFolderBridge,
             gitWorkflowService = container.gitWorkflowService,
             toolRegistry = container.toolRegistry,
         ) as T

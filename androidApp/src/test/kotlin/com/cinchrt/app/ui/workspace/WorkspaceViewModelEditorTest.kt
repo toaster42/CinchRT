@@ -1,7 +1,6 @@
 package com.cinchrt.app.ui.workspace
 
 import android.content.Context
-import android.net.Uri
 import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -116,11 +115,11 @@ class WorkspaceViewModelEditorTest {
         root2.addChildFile("Other.kt", "fun repoTwo() = 2\n")
         safRootProvider.roots[uri2] = root2
 
-        viewModel.openSafFolder(Uri.parse(uri2), "RepoTwo")
+        viewModel.openSafFolder(uri2, "RepoTwo")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Other.kt" } }
         val ws2Id = viewModel.uiState.value.activeWorkspace!!.id
 
-        viewModel.openSafFolder(Uri.parse(uri1), "RepoOne")
+        viewModel.openSafFolder(uri1, "RepoOne")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Main.kt" } }
 
         val gate = IoGate()
@@ -153,7 +152,7 @@ class WorkspaceViewModelEditorTest {
         val mainFile1 = root1.addChildFile("Main.kt", "fun stale() = 1\n")
         safRootProvider.roots[uri1] = root1
 
-        viewModel.openSafFolder(Uri.parse(uri1), "SameRepo")
+        viewModel.openSafFolder(uri1, "SameRepo")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Main.kt" } }
         val ws1Id = viewModel.uiState.value.activeWorkspace!!.id
 
@@ -164,7 +163,7 @@ class WorkspaceViewModelEditorTest {
         assertTrue(gate.entered.await(5, TimeUnit.SECONDS))
 
         // Re-open the same SAF folder, which reuses existing WorkspaceRecord.id and clears editor state.
-        viewModel.openSafFolder(Uri.parse(uri1), "SameRepoReopened")
+        viewModel.openSafFolder(uri1, "SameRepoReopened")
         awaitCondition { viewModel.uiState.value.activeWorkspace?.displayName == "SameRepoReopened" }
 
         gate.release.countDown()
@@ -189,11 +188,11 @@ class WorkspaceViewModelEditorTest {
         root2.addChildFile("Shared.kt", "val v2 = 2\n")
         safRootProvider.roots[uri2] = root2
 
-        viewModel.openSafFolder(Uri.parse(uri2), "SaveRepoTwo")
+        viewModel.openSafFolder(uri2, "SaveRepoTwo")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Shared.kt" } }
         val ws2Id = viewModel.uiState.value.activeWorkspace!!.id
 
-        viewModel.openSafFolder(Uri.parse(uri1), "SaveRepoOne")
+        viewModel.openSafFolder(uri1, "SaveRepoOne")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Shared.kt" } }
 
         viewModel.openFileInEditor("Shared.kt")
@@ -242,11 +241,11 @@ class WorkspaceViewModelEditorTest {
         root2.addChildFile("Shared.kt", "val reloadTwo = 2\n")
         safRootProvider.roots[uri2] = root2
 
-        viewModel.openSafFolder(Uri.parse(uri2), "ReloadRepoTwo")
+        viewModel.openSafFolder(uri2, "ReloadRepoTwo")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Shared.kt" } }
         val ws2Id = viewModel.uiState.value.activeWorkspace!!.id
 
-        viewModel.openSafFolder(Uri.parse(uri1), "ReloadRepoOne")
+        viewModel.openSafFolder(uri1, "ReloadRepoOne")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Shared.kt" } }
         viewModel.openFileInEditor("Shared.kt")
         awaitCondition { viewModel.uiState.value.editorState.activeTab?.relativePath == "Shared.kt" }
@@ -280,7 +279,7 @@ class WorkspaceViewModelEditorTest {
         val root1 = InMemorySafNode("CreateRepoOne", isDir = true)
         safRootProvider.roots[uri1] = root1
 
-        viewModel.openSafFolder(Uri.parse(uri1), "CreateRepoOne")
+        viewModel.openSafFolder(uri1, "CreateRepoOne")
         awaitCondition { viewModel.uiState.value.activeWorkspace != null }
         val ws1Id = viewModel.uiState.value.activeWorkspace!!.id
 
@@ -321,7 +320,7 @@ class WorkspaceViewModelEditorTest {
         root.addChildFile("Other.kt", "fun other() = 0\n")
         safRootProvider.roots[uri] = root
 
-        viewModel.openSafFolder(Uri.parse(uri), "FindJumpRepo")
+        viewModel.openSafFolder(uri, "FindJumpRepo")
         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Multi.kt" } }
 
         viewModel.openFileInEditor("Other.kt")
