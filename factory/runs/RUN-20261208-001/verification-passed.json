@@ -1,0 +1,36 @@
+{
+  "run_id": "RUN-20261208-001",
+  "spec_path": "factory/specs/SPEC-008-phase4a-desktop-kmp-module-split.md",
+  "spec_sha256": "23e7de6d159e612e6f5b35ccc7dc6beabacc379728615c73969de9552aabd9a6",
+  "target_project": ".",
+  "verified_at_utc": "2026-12-08T19:39:00Z",
+  "status": "PASS",
+  "command": "gradle.bat :shared:jvmTest --rerun :shared-jvm:test --rerun :composeApp:compileAndroidMain :composeApp:compileKotlinDesktop :composeApp:desktopTest --rerun :desktopApp:compileKotlin :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun :androidApp:lintDebug :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline",
+  "summary": {
+    "total_suites": 119,
+    "total_tests": 633,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1,
+    "modules": {
+      ":shared:jvmTest": { "suites": 37, "tests": 191, "failures": 0, "errors": 0, "skipped": 0 },
+      ":shared-jvm:test": { "suites": 16, "tests": 104, "failures": 0, "errors": 0, "skipped": 0 },
+      ":composeApp:desktopTest": { "suites": 2, "tests": 10, "failures": 0, "errors": 0, "skipped": 0 },
+      ":desktopApp:test": { "suites": 15, "tests": 54, "failures": 0, "errors": 0, "skipped": 1 },
+      ":androidApp:testDebugUnitTest": { "suites": 49, "tests": 274, "failures": 0, "errors": 0, "skipped": 0 }
+    },
+    "lint": "PASS (:androidApp:lintDebug)",
+    "build": "PASS (:composeApp:compileAndroidMain, :composeApp:compileKotlinDesktop, :desktopApp:compileKotlin, :androidApp:assembleDebug)"
+  },
+  "acceptance_criteria": {
+    "AC-1": "PASS",
+    "AC-2": "PASS",
+    "AC-3": "PASS",
+    "AC-4": "PASS",
+    "AC-5": "PASS",
+    "AC-6": "PASS",
+    "AC-7": "PASS",
+    "AC-8": "PASS",
+    "AC-9": "PASS"
+  }
+}

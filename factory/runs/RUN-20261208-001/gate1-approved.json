@@ -1,0 +1,8 @@
+{
+    "runId":  "RUN-20261208-001",
+    "specPath":  "factory/specs/SPEC-008-phase4a-desktop-kmp-module-split.md",
+    "specSha256":  "23e7de6d159e612e6f5b35ccc7dc6beabacc379728615c73969de9552aabd9a6",
+    "targetProject":  ".",
+    "approvedAtUtc":  "2026-12-08T04:17:11Z",
+    "approvedBy":  "user"
+}

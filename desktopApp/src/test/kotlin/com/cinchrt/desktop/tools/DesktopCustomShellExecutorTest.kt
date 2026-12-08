@@ -15,10 +15,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
 class DesktopCustomShellExecutorTest {
 
@@ -144,5 +148,151 @@ class DesktopCustomShellExecutorTest {
 
         assertEquals("/usr/bin/python3", exe)
         assertEquals(listOf("-c", "print('a 'b' c')"), args)
+    }
+
+    @Test
+    fun `enforces existing directory workingDir when commandExecutor has null allowedRootProvider`() =
+        runBlocking {
+            val workspaceDir = tempFolder.newFolder("ws")
+            val validSubdir = File(workspaceDir, "valid-sub").apply { mkdirs() }
+            File(workspaceDir, "regular-file.txt").apply { writeText("not a directory") }
+
+            val commandExecutor = ProcessBuilderCommandExecutor()
+            val shellExecutor = DesktopCustomShellExecutor(
+                commandExecutor = commandExecutor,
+                workspaceDirProvider = { workspaceDir.absolutePath },
+            )
+
+            val javaExe = ChildProcessHarness.javaExecutablePath()
+            val classpath = System.getProperty("java.class.path")
+            val argFile = tempFolder.newFile("cp-confined.arg").apply {
+                writeText("-cp\n\"${classpath.replace("\\", "\\\\")}\"\n")
+            }
+            val (executable, argsTemplate) = if (DesktopExecutionDefaults.isWindows()) {
+                "cmd.exe" to listOf(
+                    "/c",
+                    "\"\"$javaExe\" \"@${argFile.absolutePath}\" ${ChildProcessHarness::class.java.name} echo-env \"ok\" \"err\"\"",
+                )
+            } else {
+                javaExe to listOf(
+                    "@${argFile.absolutePath}",
+                    ChildProcessHarness::class.java.name,
+                    "echo-env",
+                    "ok",
+                    "err",
+                )
+            }
+
+            val validBackend = CustomToolBackend.TermuxShell(
+                executable = executable,
+                argsTemplate = argsTemplate,
+                workingDir = "valid-sub",
+                timeoutSec = 15,
+            )
+            val validTool = CustomToolDefinition(id = "valid-dir", name = "Valid Dir", backend = validBackend)
+            val validRendered = TermuxShellCommandRenderer.render(emptyList(), validBackend, emptyMap()).getOrThrow()
+            val validResult = shellExecutor.execute(validTool, validBackend, validRendered).getOrThrow()
+            assertTrue(
+                "Expected success in ${validSubdir.absolutePath}, got exit=${validResult.exitCode} err=${validResult.internalErrorMessage}",
+                validResult.succeeded,
+            )
+
+            val missingResult = shellExecutor.execute(
+                validTool,
+                validBackend,
+                validRendered.copy(workingDir = "missing-sub"),
+            )
+            assertTrue(missingResult.isFailure)
+            val missingEx = missingResult.exceptionOrNull() as CustomToolExecutionException
+            assertEquals(CustomToolErrorCodes.INVALID_ARGUMENTS, missingEx.errorCode)
+
+            val fileResult = shellExecutor.execute(
+                validTool,
+                validBackend,
+                validRendered.copy(workingDir = "regular-file.txt"),
+            )
+            assertTrue(fileResult.isFailure)
+            val fileEx = fileResult.exceptionOrNull() as CustomToolExecutionException
+            assertEquals(CustomToolErrorCodes.INVALID_ARGUMENTS, fileEx.errorCode)
+        }
+
+    @Test
+    fun `rejects symlinked subdirectory escaping workspace even when commandExecutor has null allowedRootProvider`() =
+        runBlocking {
+            val workspaceDir = tempFolder.newFolder("ws")
+            val outsideDir = tempFolder.newFolder("outside").apply {
+                File(this, "nested").mkdirs()
+            }
+            val escapeLink = File(workspaceDir, "escape-link").toPath()
+            val linkCreated = createDirectoryLink(escapeLink, outsideDir.toPath())
+            Assume.assumeTrue("Directory symlink or junction creation not supported in this environment", linkCreated)
+
+            try {
+                // Mirror DesktopAppContainer wiring where shared ProcessBuilderCommandExecutor
+                // is constructed with default allowedRootProvider = { null }.
+                val commandExecutor = ProcessBuilderCommandExecutor()
+                val shellExecutor = DesktopCustomShellExecutor(
+                    commandExecutor = commandExecutor,
+                    workspaceDirProvider = { workspaceDir.absolutePath },
+                )
+                val backend = CustomToolBackend.TermuxShell(
+                    executable = ChildProcessHarness.javaExecutablePath(),
+                    argsTemplate = listOf("-version"),
+                    workingDir = "escape-link",
+                )
+                val tool = CustomToolDefinition(id = "escape-tool", name = "Escape Tool", backend = backend)
+                val rendered = TermuxShellCommandRenderer.render(emptyList(), backend, emptyMap()).getOrThrow()
+
+                val directEscapeResult = shellExecutor.execute(tool, backend, rendered)
+                assertTrue("Direct symlink escape must be rejected", directEscapeResult.isFailure)
+                val directEx = directEscapeResult.exceptionOrNull() as CustomToolExecutionException
+                assertEquals(CustomToolErrorCodes.INVALID_ARGUMENTS, directEx.errorCode)
+                assertTrue(
+                    "Expected confinement error message, got: ${directEx.message}",
+                    directEx.message.contains("escapes", ignoreCase = true),
+                )
+
+                val nestedEscapeResult = shellExecutor.execute(
+                    tool,
+                    backend,
+                    rendered.copy(workingDir = "escape-link/nested"),
+                )
+                assertTrue("Nested symlink escape must be rejected", nestedEscapeResult.isFailure)
+                val nestedEx = nestedEscapeResult.exceptionOrNull() as CustomToolExecutionException
+                assertEquals(CustomToolErrorCodes.INVALID_ARGUMENTS, nestedEx.errorCode)
+                assertTrue(
+                    "Expected confinement error message, got: ${nestedEx.message}",
+                    nestedEx.message.contains("escapes", ignoreCase = true),
+                )
+            } finally {
+                Files.deleteIfExists(escapeLink)
+            }
+        }
+
+    private fun createDirectoryLink(link: Path, target: Path): Boolean {
+        val symlinkCreated = runCatching {
+            Files.createSymbolicLink(link, target)
+            true
+        }.getOrDefault(false)
+        if (symlinkCreated) return true
+
+        if (!DesktopExecutionDefaults.isWindows()) return false
+        return runCatching {
+            val process = ProcessBuilder(
+                "cmd.exe",
+                "/c",
+                "mklink",
+                "/J",
+                link.toAbsolutePath().toString(),
+                target.toAbsolutePath().toString(),
+            ).redirectErrorStream(true).start()
+            val finished = process.waitFor(5, TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                false
+            } else {
+                process.exitValue() == 0 && Files.exists(link)
+            }
+        }.getOrDefault(false)
     }
 }

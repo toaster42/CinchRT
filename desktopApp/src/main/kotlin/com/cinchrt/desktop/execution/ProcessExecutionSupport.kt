@@ -10,8 +10,13 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +38,12 @@ internal object ProcessExecutionSupport {
     const val DEFAULT_MAX_OUTPUT_BYTES: Int = 128 * 1024
     private const val STREAM_BUFFER_BYTES = 8 * 1024
     private const val POST_EXIT_DRAIN_WAIT_MS = 500L
+
+    private val streamIoExecutor: ExecutorService = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "cinchrt-process-stream-io").apply {
+            isDaemon = true
+        }
+    }
 
     val DEFAULT_ENV_ALLOWLIST: Set<String> = setOf(
         "PATH",
@@ -205,25 +216,103 @@ internal object ProcessExecutionSupport {
     suspend fun collectOutputsAfterExit(
         stdoutDeferred: kotlinx.coroutines.Deferred<BoundedStreamResult>,
         stderrDeferred: kotlinx.coroutines.Deferred<BoundedStreamResult>,
+        onStdoutTimeout: () -> Unit = {},
+        onStderrTimeout: () -> Unit = {},
     ): Pair<BoundedStreamResult, BoundedStreamResult> = coroutineScope {
-        val stdout = withTimeoutOrNull(POST_EXIT_DRAIN_WAIT_MS) {
-            stdoutDeferred.await()
-        } ?: run {
-            stdoutDeferred.cancel()
-            BoundedStreamResult("", false, 0)
+        val stdoutAsync = async {
+            awaitBoundedStreamOrCancel(stdoutDeferred, onStdoutTimeout)
         }
-        val stderr = withTimeoutOrNull(POST_EXIT_DRAIN_WAIT_MS) {
-            stderrDeferred.await()
-        } ?: run {
-            stderrDeferred.cancel()
-            BoundedStreamResult("", false, 0)
+        val stderrAsync = async {
+            awaitBoundedStreamOrCancel(stderrDeferred, onStderrTimeout)
         }
-        stdout to stderr
+        stdoutAsync.await() to stderrAsync.await()
     }
 
-    fun readBoundedStream(
+    private suspend fun awaitBoundedStreamOrCancel(
+        deferred: kotlinx.coroutines.Deferred<BoundedStreamResult>,
+        onTimeout: () -> Unit,
+    ): BoundedStreamResult =
+        withTimeoutOrNull(POST_EXIT_DRAIN_WAIT_MS) {
+            deferred.await()
+        } ?: run {
+            runCatching { onTimeout() }
+            deferred.cancel()
+            BoundedStreamResult("", false, 0)
+        }
+
+    suspend fun readBoundedStream(
         input: InputStream,
         maxBytes: Int,
+    ): BoundedStreamResult = suspendCancellableCoroutine { cont ->
+        val threadGuard = Any()
+        val cancelled = AtomicBoolean(false)
+        val closeTriggered = AtomicBoolean(false)
+        var readerThread: Thread? = null
+        val futureRef = AtomicReference<Future<*>?>()
+
+        fun closeInputAsync() {
+            if (closeTriggered.compareAndSet(false, true)) {
+                runCatching {
+                    streamIoExecutor.execute {
+                        runCatching { input.close() }
+                    }
+                }.onFailure {
+                    runCatching { input.close() }
+                }
+            }
+        }
+
+        cont.invokeOnCancellation {
+            synchronized(threadGuard) {
+                cancelled.set(true)
+                readerThread?.interrupt()
+            }
+            futureRef.get()?.cancel(false)
+            closeInputAsync()
+        }
+
+        if (!cont.isActive) {
+            cancelled.set(true)
+            closeInputAsync()
+            return@suspendCancellableCoroutine
+        }
+
+        val future = streamIoExecutor.submit {
+            val currentThread = Thread.currentThread()
+            synchronized(threadGuard) {
+                if (cancelled.get() || !cont.isActive) {
+                    closeInputAsync()
+                    return@submit
+                }
+                readerThread = currentThread
+            }
+            try {
+                val result = readBoundedStreamBlocking(input, maxBytes, cancelled)
+                if (!cancelled.get() && cont.isActive) {
+                    cont.resume(result)
+                }
+            } catch (error: Throwable) {
+                if (!cancelled.get() && cont.isActive) {
+                    cont.resumeWithException(error)
+                }
+            } finally {
+                synchronized(threadGuard) {
+                    readerThread = null
+                    Thread.interrupted()
+                }
+            }
+        }
+        futureRef.set(future)
+        if (cancelled.get() || !cont.isActive) {
+            future.cancel(false)
+            closeInputAsync()
+        }
+    }
+
+    private fun readBoundedStreamBlocking(
+        input: InputStream,
+        maxBytes: Int,
+        cancelled: AtomicBoolean,
     ): BoundedStreamResult {
         val captured = ByteArrayOutputStream(minOf(maxBytes, 16_384))
         val buffer = ByteArray(STREAM_BUFFER_BYTES)
@@ -231,7 +320,7 @@ internal object ProcessExecutionSupport {
         var capturedBytes = 0
 
         input.use { stream ->
-            while (true) {
+            while (!cancelled.get()) {
                 val read = try {
                     stream.read(buffer)
                 } catch (_: Throwable) {

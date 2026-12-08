@@ -1,6 +1,7 @@
 package com.cinchrt.desktop.tools
 
 import com.cinchrt.desktop.execution.ProcessBuilderCommandExecutor
+import com.cinchrt.desktop.execution.ProcessExecutionSupport
 import com.cinchrt.shared.customtools.CustomShellExecutor
 import com.cinchrt.shared.customtools.CustomToolBackend
 import com.cinchrt.shared.customtools.CustomToolDefinition
@@ -61,6 +62,25 @@ class DesktopCustomShellExecutor(
             File(baseWorkspaceDir, normalizedSubdir).path
         }
 
+        // Enforce canonical root confinement locally even if the shared commandExecutor
+        // is configured with a null allowedRootProvider (e.g. for cloning workflows).
+        val resolvedWorkingDir = ProcessExecutionSupport
+            .resolveExistingWorkingDir(
+                workingDir = effectiveWorkingDir,
+                allowedRoot = File(baseWorkspaceDir),
+            )
+            .getOrElse { err ->
+                return Result.failure(
+                    CustomToolExecutionException(
+                        errorCode = CustomToolErrorCodes.INVALID_ARGUMENTS,
+                        message = secretRedactor(
+                            err.message ?: "Invalid workingDir for custom tool '${tool.name}'",
+                        ),
+                        cause = err,
+                    ),
+                )
+            }
+
         val (executable, arguments) = parseExecutableAndArgs(
             shellCommand = rendered.shellCommand,
             envKeys = rendered.envVars.keys,
@@ -80,7 +100,7 @@ class DesktopCustomShellExecutor(
         val request = CommandRequest(
             executablePath = executable,
             arguments = arguments,
-            workingDir = effectiveWorkingDir,
+            workingDir = resolvedWorkingDir.path,
             background = true,
             timeoutMs = rendered.timeoutMs,
             label = "Custom tool ${tool.name}",

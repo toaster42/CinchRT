@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
 import java.time.Instant
@@ -377,47 +378,58 @@ class WorkspaceViewModel(
         savedMessage: String = "Git HTTPS PAT encrypted and saved.",
         storageErrorMessage: String = "Failed to encrypt the Git token.",
     ) {
-        if (token.trim().isEmpty()) {
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) {
             clearGitToken()
             return
         }
-        try {
-            gitTokenStore.saveToken(token)
-            localState.update {
-                it.copy(
-                    hasGitToken = safeHasToken(),
-                    maskedGitToken = safeMaskedToken(),
-                    statusMessage = savedMessage,
-                    errorMessage = null,
-                )
-            }
-        } catch (e: IllegalArgumentException) {
-            handleTokenSaveFailure(e, token, "Git token must contain only printable non-whitespace ASCII characters.")
-        } catch (e: GeneralSecurityException) {
-            handleTokenSaveFailure(e, token, storageErrorMessage)
-        } catch (e: ProviderException) {
-            handleTokenSaveFailure(e, token, storageErrorMessage)
+        runGitTokenMutation(
+            attemptedToken = trimmed,
+            validationFallback = "Git token must contain only printable non-whitespace ASCII characters.",
+            storageFallback = storageErrorMessage,
+            successMessage = savedMessage,
+        ) {
+            gitTokenStore.saveToken(trimmed)
         }
     }
 
     fun clearGitToken() {
-        try {
+        runGitTokenMutation(
+            attemptedToken = "",
+            validationFallback = "Failed to clear Git token.",
+            storageFallback = "Failed to clear Git token.",
+            successMessage = "Cleared stored Git HTTPS PAT.",
+        ) {
             gitTokenStore.clearToken()
+        }
+    }
+
+    private fun runGitTokenMutation(
+        attemptedToken: String,
+        validationFallback: String,
+        storageFallback: String,
+        successMessage: String,
+        mutation: () -> Unit,
+    ) {
+        try {
+            mutation()
             localState.update {
                 it.copy(
-                    hasGitToken = false,
-                    maskedGitToken = null,
-                    statusMessage = "Cleared stored Git HTTPS PAT.",
+                    hasGitToken = safeHasToken(),
+                    maskedGitToken = safeMaskedToken(),
+                    statusMessage = successMessage,
                     errorMessage = null,
                 )
             }
-        } catch (e: GeneralSecurityException) {
-            localState.update {
-                it.copy(errorMessage = e.message?.takeIf { msg -> msg.isNotBlank() } ?: "Failed to clear Git token.")
-            }
-        } catch (e: ProviderException) {
-            localState.update {
-                it.copy(errorMessage = e.message?.takeIf { msg -> msg.isNotBlank() } ?: "Failed to clear Git token.")
+        } catch (e: Exception) {
+            when (e) {
+                is IllegalArgumentException -> handleTokenSaveFailure(e, attemptedToken, validationFallback)
+                is GeneralSecurityException,
+                is ProviderException,
+                is IllegalStateException,
+                is SecurityException,
+                is IOException -> handleTokenSaveFailure(e, attemptedToken, storageFallback)
+                else -> throw e
             }
         }
     }
@@ -1612,7 +1624,11 @@ class WorkspaceViewModel(
                 }
             }
         }
-        return redact(sanitized).ifBlank { fallback }
+        return try {
+            gitTokenStore.redactSecrets(sanitized).ifBlank { fallback }
+        } catch (_: Exception) {
+            fallback
+        }
     }
 
     private fun safeHasToken(): Boolean = try {

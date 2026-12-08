@@ -1,0 +1,163 @@
+{
+  "baseRef": "00201e148fc18f27ed88bbf4d3ed96cf2a713305",
+  "inspectedTestFiles": [
+    "androidApp/src/test/kotlin/com/cinchrt/app/mcp/McpServersRepositoryTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/mcp/OkHttpMcpHttpTransportTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/models/HostAllowlistInterceptorTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/models/ResumableDownloadEngineTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmInferenceEngineTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/runtime/SdkLiteRtLmSessionAdapterTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/storage/BenchmarkHistoryStoreTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/storage/InstalledModelsRepositoryTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/tools/CustomToolExecutorsTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsScreenExportCallbackTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsViewModelTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModelEditorTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/web/OkHttpWebPageFetcherTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/web/OkHttpWebSearchProviderTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/web/TestTlsSupport.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/workspace/CommandHistoryStoreTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/workspace/SafWorkspaceFileSystemTest.kt",
+    "androidApp/src/test/kotlin/com/cinchrt/app/workspace/WorkspacesRepositoryTest.kt"
+  ],
+  "hardViolations": [
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/mcp/McpServersRepositoryTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/mcp/OkHttpMcpHttpTransportTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/models/HostAllowlistInterceptorTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/models/ResumableDownloadEngineTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmInferenceEngineTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/runtime/SdkLiteRtLmSessionAdapterTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/storage/BenchmarkHistoryStoreTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/storage/InstalledModelsRepositoryTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/tools/CustomToolExecutorsTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/web/OkHttpWebPageFetcherTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/web/OkHttpWebSearchProviderTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/web/TestTlsSupport.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/workspace/CommandHistoryStoreTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/workspace/WorkspacesRepositoryTest.kt",
+      "kind": "deleted_test_file",
+      "line": 0,
+      "snippet": "Pre-existing test file deleted without explicit spec authorization."
+    }
+  ],
+  "modifiedTestDiffs": [
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 0,
+      "diffPreview": "diff --git a/androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt b/androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt\nindex 2c11430..4d7298e 100644\n--- a/androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt\n+++ b/androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt\n@@ -304,4 +304,4 @@ class ChatAndBenchmarkUiTest {\n             installedModelsRepository = container.installedModelsRepository,\n-            modelDownloadManager = container.modelDownloadManager,\n-            safModelImporter = container.safModelImporter,\n+            modelDownloadController = container.modelDownloadManager,\n+            modelFileTransfer = container.modelFileTransfer,\n         )\n@@ -310,3 +310,3 @@ class ChatAndBenchmarkUiTest {\n         safSource.nextBytes = byteArrayOf(1, 2, 3)\n-        modelsViewModel.importLocalModel(Uri.parse(\"content://test/unsupported.gguf\"))\n+        modelsViewModel.importLocalModel(\"content://test/unsupported.gguf\")\n         waitForMainLooperCondition {\n@@ -317,3 +317,3 @@ class ChatAndBenchmarkUiTest {\n         safSource.nextBytes = \"litertlm-local-test-payload\".toByteArray()\n-        modelsViewModel.importLocalModel(Uri.parse(\"content://test/local-coder.litertlm\"))\n+        modelsViewModel.importLocalModel(\"content://test/local-coder.litertlm\")\n         waitForMainLooperCondition {\n"
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 0,
+      "diffPreview": "diff --git a/androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt b/androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt\nindex a9402f1..2832ff2 100644\n--- a/androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt\n+++ b/androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt\n@@ -143,3 +143,3 @@ class MiniIdeFlowUiTest {\n                 )[WorkspaceViewModel::class.java]\n-                vm.openSafFolder(Uri.parse(treeUri), \"CompactRepo\")\n+                vm.openSafFolder(treeUri, \"CompactRepo\")\n             }\n@@ -200,3 +200,3 @@ class MiniIdeFlowUiTest {\n                 )[WorkspaceViewModel::class.java]\n-                vm.openSafFolder(Uri.parse(treeUri), \"NewFileRepo\")\n+                vm.openSafFolder(treeUri, \"NewFileRepo\")\n             }\n@@ -285,3 +285,3 @@ class MiniIdeFlowUiTest {\n                 )[WorkspaceViewModel::class.java]\n-                vm.openSafFolder(Uri.parse(treeUri), \"LimitsRepo\")\n+                vm.openSafFolder(treeUri, \"LimitsRepo\")\n             }\n@@ -351,4 +351,4 @@ class MiniIdeFlowUiTest {\n                 )[WorkspaceViewModel::class.java]\n-                vm.openSafFolder(Uri.parse(treeUri2), \"RepoTwo\")\n-                vm.openSafFolder(Uri.parse(treeUri1), \"RepoOne\")\n+                vm.openSafFolder(treeUri2, \"RepoTwo\")\n+                vm.openSafFolder(treeUri1, \"RepoOne\")\n             }\n@@ -425,3 +425,3 @@ class MiniIdeFlowUiTest {\n                 )[WorkspaceViewModel::class.java]\n-                vm.openSafFolder(Uri.parse(treeUri), \"JumpFlowRepo\")\n+                vm.openSafFolder(treeUri, \"JumpFlowRepo\")\n             }\n@@ -530,3 +530,3 @@ class MiniIdeFlowUiTest {\n                 )[WorkspaceViewModel::class.java]\n-                vm.openSafFolder(Uri.parse(treeUri), \"CompactJumpRepo\")\n+                vm.openSafFolder(treeUri, \"CompactJumpRepo\")\n             }\n"
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsScreenExportCallbackTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 0,
+      "diffPreview": "diff --git a/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsScreenExportCallbackTest.kt b/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsScreenExportCallbackTest.kt\nindex 1b0eef0..968c28f 100644\n--- a/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsScreenExportCallbackTest.kt\n+++ b/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsScreenExportCallbackTest.kt\n@@ -27,2 +27,3 @@ import androidx.test.core.app.ApplicationProvider\n import androidx.work.testing.WorkManagerTestInitHelper\n+import com.cinchrt.app.models.AndroidModelFileTransfer\n import com.cinchrt.app.models.AndroidSafOutputStreamSink\n@@ -37,2 +38,4 @@ import com.cinchrt.app.runtime.DeviceMemoryMonitor\n import com.cinchrt.app.storage.InstalledModelsRepository\n+import com.cinchrt.app.ui.platform.LocalPlatformUiActions\n+import com.cinchrt.app.ui.rememberAndroidPlatformUiActions\n import com.cinchrt.shared.catalog.CatalogLoader\n@@ -122,3 +125,6 @@ class ModelsScreenExportCallbackTest {\n             MaterialTheme {\n-                CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {\n+                CompositionLocalProvider(\n+                    LocalActivityResultRegistryOwner provides registryOwner,\n+                    LocalPlatformUiActions provides rememberAndroidPlatformUiActions(),\n+                ) {\n                     ModelsScreen(\n@@ -208,3 +214,6 @@ class ModelsScreenExportCallbackTest {\n             MaterialTheme {\n-                CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {\n+                CompositionLocalProvider(\n+                    LocalActivityResultRegistryOwner provides registryOwner,\n+                    LocalPlatformUiActions provides rememberAndroidPlatformUiActions(),\n+                ) {\n                     ModelsScreen(\n@@ -277,5 +286,4 @@ class ModelsScreenExportCallbackTest {\n             installedModelsRepository = repo,\n-            modelDownloadManager = downloadMa"
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsViewModelTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 0,
+      "diffPreview": "diff --git a/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsViewModelTest.kt b/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsViewModelTest.kt\nindex adbc7d1..4cd8059 100644\n--- a/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsViewModelTest.kt\n+++ b/androidApp/src/test/kotlin/com/cinchrt/app/ui/models/ModelsViewModelTest.kt\n@@ -19,2 +19,4 @@ import com.cinchrt.app.MainActivity\n import com.cinchrt.app.models.AesGcmKeyProvider\n+import com.cinchrt.app.models.AndroidModelFileTransfer\n+import com.cinchrt.app.models.AndroidSafOutputStreamSink\n import com.cinchrt.app.models.HfTokenStore\n@@ -22,2 +24,3 @@ import com.cinchrt.app.models.KeystoreHfTokenStore\n import com.cinchrt.app.models.ModelDownloadManager\n+import com.cinchrt.app.models.SafModelExporter\n import com.cinchrt.app.models.SafModelImporter\n@@ -275,2 +278,6 @@ class ModelsViewModelTest {\n         )\n+        val safExporter = SafModelExporter(\n+            modelsDir = modelsDir,\n+            outputStreamSink = AndroidSafOutputStreamSink(context),\n+        )\n         return ModelsViewModel(\n@@ -281,4 +288,4 @@ class ModelsViewModelTest {\n             installedModelsRepository = repo,\n-            modelDownloadManager = downloadManager,\n-            safModelImporter = safImporter,\n+            modelDownloadController = downloadManager,\n+            modelFileTransfer = AndroidModelFileTransfer(safImporter, safExporter),\n         )\n"
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 0,
+      "diffPreview": "diff --git a/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt b/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt\nindex 7c6d4f9..045e584 100644\n--- a/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt\n+++ b/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt\n@@ -358,3 +358,3 @@ class WorkspaceScreenUiTest {\n                 viewModelRef = vm\n-                vm.openSafFolder(Uri.parse(treeUri), \"DemoRepo\")\n+                vm.openSafFolder(treeUri, \"DemoRepo\")\n             }\n"
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModelEditorTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 0,
+      "diffPreview": "diff --git a/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModelEditorTest.kt b/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModelEditorTest.kt\nindex 7accdf4..ffde2fd 100644\n--- a/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModelEditorTest.kt\n+++ b/androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModelEditorTest.kt\n@@ -3,3 +3,2 @@ package com.cinchrt.app.ui.workspace\n import android.content.Context\n-import android.net.Uri\n import android.os.Looper\n@@ -118,3 +117,3 @@ class WorkspaceViewModelEditorTest {\n \n-        viewModel.openSafFolder(Uri.parse(uri2), \"RepoTwo\")\n+        viewModel.openSafFolder(uri2, \"RepoTwo\")\n         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == \"Other.kt\" } }\n@@ -122,3 +121,3 @@ class WorkspaceViewModelEditorTest {\n \n-        viewModel.openSafFolder(Uri.parse(uri1), \"RepoOne\")\n+        viewModel.openSafFolder(uri1, \"RepoOne\")\n         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == \"Main.kt\" } }\n@@ -155,3 +154,3 @@ class WorkspaceViewModelEditorTest {\n \n-        viewModel.openSafFolder(Uri.parse(uri1), \"SameRepo\")\n+        viewModel.openSafFolder(uri1, \"SameRepo\")\n         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == \"Main.kt\" } }\n@@ -166,3 +165,3 @@ class WorkspaceViewModelEditorTest {\n         // Re-open the same SAF folder, which reuses existing WorkspaceRecord.id and clears editor state.\n-        viewModel.openSafFolder(Uri.parse(uri1), \"SameRepoReopened\")\n+        viewModel.openSafFolder(uri1, \"SameRepoReopened\")\n         awaitCondition { viewModel.uiState.value.activeWorkspace?.displayName == \"SameRepoReopened\" }\n@@ -191,3 +190,3 @@ class WorkspaceViewModelEditorTest {\n \n-        viewModel.openSafFolder(Uri.parse(uri2), \"SaveRepoTwo\")\n+        viewModel.openSafFolder(uri2, \"SaveRepoTwo\")\n         awaitCondition { viewModel.uiState.value.files.any { it.relativePath == \"Sh"
+    },
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/workspace/SafWorkspaceFileSystemTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 0,
+      "diffPreview": "diff --git a/androidApp/src/test/kotlin/com/cinchrt/app/workspace/SafWorkspaceFileSystemTest.kt b/androidApp/src/test/kotlin/com/cinchrt/app/workspace/SafWorkspaceFileSystemTest.kt\nindex 568bd5d..15d6db9 100644\n--- a/androidApp/src/test/kotlin/com/cinchrt/app/workspace/SafWorkspaceFileSystemTest.kt\n+++ b/androidApp/src/test/kotlin/com/cinchrt/app/workspace/SafWorkspaceFileSystemTest.kt\n@@ -144,3 +144,3 @@ class SafWorkspaceFileSystemTest {\n         }\n-        val resolver = WorkspaceFileSystemResolver(rootProvider, dummyExecutor)\n+        val resolver = AndroidWorkspaceFileSystemResolver(rootProvider, dummyExecutor)\n \n"
+    }
+  ]
+}

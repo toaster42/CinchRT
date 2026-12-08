@@ -1,0 +1,28 @@
+{
+  "runId": "RUN-20261208-001",
+  "specPath": "factory/specs/SPEC-008-phase4a-desktop-kmp-module-split.md",
+  "targetProject": ".",
+  "generatedAtUtc": "2026-12-08T16:24:21Z",
+  "totalDurationSec": 8279.87,
+  "phaseDurationsSec": {
+    "phase1_architect": 0.0,
+    "phase2_waves": 6195.71,
+    "phase3_verify": 410.65
+  },
+  "toolCalls": 822,
+  "toolFailures": 10,
+  "timeoutEvents": 0,
+  "remediationRounds": 2,
+  "firstPassApproved": false,
+  "readiness": "failed",
+  "models": {
+    "architect": "pro",
+    "builder": "flash",
+    "fix_escalation": "pro",
+    "reviewer": "pro",
+    "qa": "flash",
+    "visual_qa": "pro",
+    "release": "flash_lite",
+    "retro": "pro"
+  }
+}
