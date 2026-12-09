@@ -42,7 +42,7 @@ kotlin {
         val jvmAndAndroidMain by getting {
             dependencies {
                 implementation(project(":shared"))
-                implementation(project(":shared-jvm"))
+                implementation(project(":jvm-services"))
                 implementation(libs.compose.runtime)
                 implementation(libs.compose.foundation)
                 implementation(libs.compose.ui)

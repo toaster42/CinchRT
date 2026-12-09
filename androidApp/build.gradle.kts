@@ -44,7 +44,7 @@ android {
 
 dependencies {
     implementation(project(":shared"))
-    implementation(project(":shared-jvm"))
+    implementation(project(":jvm-services"))
     implementation(project(":composeApp"))
     implementation(libs.litertlm.android)
 

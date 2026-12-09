@@ -11,7 +11,7 @@ kotlin {
 
 dependencies {
     implementation(project(":composeApp"))
-    implementation(project(":shared-jvm"))
+    implementation(project(":jvm-services"))
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
