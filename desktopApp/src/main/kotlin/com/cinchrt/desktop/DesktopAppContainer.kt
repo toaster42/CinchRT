@@ -7,9 +7,11 @@ import com.cinchrt.app.models.HfTokenStore
 import com.cinchrt.app.models.ModelDownloadController
 import com.cinchrt.app.models.ModelFileTransfer
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
+import com.cinchrt.app.runtime.GpuAcceleratorSetupController
 import com.cinchrt.app.runtime.LiteRtLmBackendEngineFactory
 import com.cinchrt.app.runtime.LiteRtLmClient
 import com.cinchrt.app.runtime.LiteRtLmInferenceEngine
+import com.cinchrt.app.runtime.NoOpGpuAcceleratorSetupController
 import com.cinchrt.app.storage.BenchmarkHistoryStore
 import com.cinchrt.app.storage.InstalledModelsRepository
 import com.cinchrt.app.tools.CustomToolsRepository
@@ -37,7 +39,9 @@ import com.cinchrt.desktop.mcp.ProcessBuilderStdioMcpTransport
 import com.cinchrt.desktop.models.DesktopModelDownloadManager
 import com.cinchrt.desktop.models.DesktopModelFileTransfer
 import com.cinchrt.desktop.runtime.DesktopDeviceMemoryMonitor
+import com.cinchrt.desktop.runtime.DesktopGpuAcceleratorSetupController
 import com.cinchrt.desktop.runtime.DesktopLiteRtLmClient
+import com.cinchrt.desktop.runtime.WindowsDxcDownloader
 import com.cinchrt.desktop.runtime.WindowsDxcPreloader
 import com.cinchrt.desktop.storage.DesktopEncryptedSecretVault
 import com.cinchrt.desktop.storage.DesktopGitTokenStore
@@ -105,6 +109,7 @@ class DesktopViewModelFactory(
         installedModelsRepository = container.installedModelsRepository,
         modelDownloadController = container.modelDownloadController,
         modelFileTransfer = container.modelFileTransfer,
+        gpuAcceleratorSetupController = container.gpuAcceleratorSetupController,
     )
 
     fun createChatViewModel(): ChatViewModel = ChatViewModel(
@@ -117,6 +122,7 @@ class DesktopViewModelFactory(
         connectivityProvider = container.connectivityProvider,
         workspacesRepository = container.workspacesRepository,
         activeExternalToolCountFlow = container.dynamicToolRegistryManager.activeExternalToolCount,
+        gpuAcceleratorSetupController = container.gpuAcceleratorSetupController,
     )
 
     fun createBenchmarkViewModel(): BenchmarkViewModel = BenchmarkViewModel(
@@ -171,6 +177,7 @@ class DesktopAppContainer internal constructor(
     val cacheDir: File,
     val modelsDir: File,
     val windowsDxcPreloader: WindowsDxcPreloader,
+    val gpuAcceleratorSetupController: GpuAcceleratorSetupController,
     val liteRtLmClient: LiteRtLmClient?,
     val catalogLoader: CatalogLoader,
     val catalogEntries: List<ModelCatalogEntry>,
@@ -226,6 +233,7 @@ class DesktopAppContainer internal constructor(
     suspend fun shutdown() {
         if (!shutdownExecuted.compareAndSet(false, true)) return
         withContext(NonCancellable) {
+            runCatching { gpuAcceleratorSetupController.cancelDownload() }
             runCatching { modelDownloadManager?.shutdown() }
             runCatching { chatSessionController.stopGeneration() }
             runCatching {
@@ -382,6 +390,7 @@ class DesktopAppContainer internal constructor(
             deviceModelName: String = "Desktop JVM (Test)",
             mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
             shutdownUnloadTimeoutMs: Long = DEFAULT_SHUTDOWN_UNLOAD_TIMEOUT_MS,
+            gpuAcceleratorSetupController: GpuAcceleratorSetupController = NoOpGpuAcceleratorSetupController,
         ): DesktopAppContainer {
             appConfigDir.mkdirs()
             cacheDir.mkdirs()
@@ -393,6 +402,7 @@ class DesktopAppContainer internal constructor(
                 cacheDir = cacheDir,
                 modelsDir = modelsDir,
                 windowsDxcPreloader = windowsDxcPreloader,
+                gpuAcceleratorSetupControllerOverride = gpuAcceleratorSetupController,
                 liteRtLmClient = null,
                 inferenceEngine = inferenceEngine,
                 memoryMonitor = memoryMonitor,
@@ -426,6 +436,7 @@ class DesktopAppContainer internal constructor(
             cacheDir: File,
             modelsDir: File,
             windowsDxcPreloader: WindowsDxcPreloader,
+            gpuAcceleratorSetupControllerOverride: GpuAcceleratorSetupController? = null,
             liteRtLmClient: LiteRtLmClient?,
             inferenceEngine: InferenceEngine,
             memoryMonitor: DeviceMemoryMonitor,
@@ -453,6 +464,17 @@ class DesktopAppContainer internal constructor(
             shutdownUnloadTimeoutMs: Long = DEFAULT_SHUTDOWN_UNLOAD_TIMEOUT_MS,
         ): DesktopAppContainer {
             val appScope = CoroutineScope(SupervisorJob() + mainDispatcher)
+            val gpuAcceleratorSetupController = gpuAcceleratorSetupControllerOverride ?: run {
+                val downloader = WindowsDxcDownloader(
+                    appConfigDir = appConfigDir,
+                    windowsDxcPreloader = windowsDxcPreloader,
+                )
+                DesktopGpuAcceleratorSetupController(
+                    downloader = downloader,
+                    preloader = windowsDxcPreloader,
+                    scope = appScope,
+                )
+            }
             val installedModelsRepository = InstalledModelsRepository(appConfigDir)
             val benchmarkHistoryStore = BenchmarkHistoryStore(appConfigDir)
             val workspacesRepository = WorkspacesRepository(appConfigDir)
@@ -566,6 +588,7 @@ class DesktopAppContainer internal constructor(
                 cacheDir = cacheDir,
                 modelsDir = modelsDir,
                 windowsDxcPreloader = windowsDxcPreloader,
+                gpuAcceleratorSetupController = gpuAcceleratorSetupController,
                 liteRtLmClient = liteRtLmClient,
                 catalogLoader = CatalogLoader,
                 catalogEntries = catalogEntries,

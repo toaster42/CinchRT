@@ -276,6 +276,7 @@ fun WorkspaceScreen(
                 item {
                     GitWorkflowCard(
                         activeWorkspace = uiState.activeWorkspace,
+                        supportsTermuxSetup = supportsTermuxSetup,
                         isGitBusy = uiState.isGitBusy,
                         gitStatus = uiState.gitStatus,
                         gitDiffOutput = uiState.gitDiffOutput,
@@ -376,6 +377,7 @@ fun WorkspaceScreen(
             item {
                 GitWorkflowCard(
                     activeWorkspace = uiState.activeWorkspace,
+                    supportsTermuxSetup = supportsTermuxSetup,
                     isGitBusy = uiState.isGitBusy,
                     gitStatus = uiState.gitStatus,
                     gitDiffOutput = uiState.gitDiffOutput,
@@ -705,12 +707,13 @@ private fun WorkspaceSelectorAndActionsCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
+                val backingLabel = workspaceBackingLabel(activeWorkspace.backing, supportsTermuxSetup)
                 ExposedDropdownMenuBox(
                     expanded = selectorExpanded,
                     onExpandedChange = { selectorExpanded = it },
                 ) {
                     OutlinedTextField(
-                        value = "${activeWorkspace.displayName} (${activeWorkspace.backing.name})",
+                        value = "${activeWorkspace.displayName} ($backingLabel)",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("Active Workspace") },
@@ -760,7 +763,7 @@ private fun WorkspaceSelectorAndActionsCard(
                 ) {
                     AssistChip(
                         onClick = {},
-                        label = { Text(activeWorkspace.backing.name) },
+                        label = { Text(backingLabel) },
                         colors = AssistChipDefaults.assistChipColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -791,10 +794,20 @@ private fun WorkspaceSelectorAndActionsCard(
     }
 }
 
+private fun workspaceBackingLabel(
+    backing: WorkspaceBacking,
+    supportsTermuxSetup: Boolean,
+): String = if (!supportsTermuxSetup && backing == WorkspaceBacking.TERMUX_POSIX) {
+    "Local Folder"
+} else {
+    backing.name
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GitWorkflowCard(
     activeWorkspace: WorkspaceRecord?,
+    supportsTermuxSetup: Boolean,
     isGitBusy: Boolean,
     gitStatus: GitStatusSnapshot?,
     gitDiffOutput: String?,
@@ -854,9 +867,17 @@ private fun GitWorkflowCard(
             if (!hasTermuxPath) {
                 Text(
                     text = if (activeWorkspace == null) {
-                        "Select or clone a Termux workspace to inspect Git status, diffs, branches, and commits."
+                        if (supportsTermuxSetup) {
+                            "Select or clone a Termux workspace to inspect Git status, diffs, branches, and commits."
+                        } else {
+                            "Select a local folder or clone a Git repository to inspect Git status, diffs, branches, and commits."
+                        }
                     } else {
-                        "Git workflows are available for Termux POSIX workspaces. SAF-only folders support file browsing, search, and patching."
+                        if (supportsTermuxSetup) {
+                            "Git workflows are available for Termux POSIX workspaces. SAF-only folders support file browsing, search, and patching."
+                        } else {
+                            "Git workflows are available for local folder workspaces with a filesystem path."
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

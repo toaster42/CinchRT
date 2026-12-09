@@ -1,0 +1,140 @@
+{
+  "targetPath": "C:\\Users\\micha\\Documents\\Projects\\CinchRT",
+  "capturedAtUtc": "2026-12-09T01:28:08Z",
+  "os": {
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64"
+  },
+  "shell": "powershell",
+  "pythonVersion": "3.13.18",
+  "runtimes": {
+    "python": {
+      "path": "C:\\Users\\micha\\AppData\\Local\\Python\\bin\\python.EXE",
+      "version": "Python 3.15.2"
+    },
+    "python3": {
+      "path": "C:\\Users\\micha\\AppData\\Local\\Python\\bin\\python3.EXE",
+      "version": "Python 3.15.2"
+    },
+    "git": {
+      "path": "C:\\Program Files\\Git\\cmd\\git.EXE",
+      "version": "git version 2.56.0.windows.4"
+    },
+    "java": {
+      "path": "C:\\Program Files\\AdoptOpenJDK\\jre-15.0.1.9-hotspot\\bin\\java.EXE",
+      "version": "openjdk version \"15.0.1\" 2020-10-20"
+    },
+    "flutter": {
+      "path": "C:\\Users\\micha\\src\\flutter\\flutter\\bin\\flutter.BAT",
+      "version": "Flutter 3.50.1 \u2022 channel stable \u2022 https://github.com/flutter/flutter.git"
+    },
+    "dart": {
+      "path": "C:\\Users\\micha\\src\\flutter\\flutter\\bin\\dart.BAT",
+      "version": "Dart SDK version: 3.14.0 (stable) (Wed Nov 4 16:28:39 2026 -0800) on \"windows_x64\""
+    },
+    "powershell": {
+      "path": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.EXE",
+      "version": "5.1.26100.9818"
+    }
+  },
+  "commandAvailability": {
+    "install": {
+      "command": "",
+      "executable": "",
+      "available": false
+    },
+    "build": {
+      "command": ".\\gradlew.bat build -x test",
+      "executable": ".\\gradlew.bat",
+      "available": true
+    },
+    "lint": {
+      "command": "",
+      "executable": "",
+      "available": false
+    },
+    "typecheck": {
+      "command": "",
+      "executable": "",
+      "available": false
+    },
+    "test": {
+      "command": ".\\gradlew.bat test",
+      "executable": ".\\gradlew.bat",
+      "available": true
+    }
+  },
+  "envFlags": {
+    "CI": false,
+    "JAVA_HOME": true,
+    "ANDROID_HOME": true,
+    "VIRTUAL_ENV": false,
+    "GITHUB_ACTIONS": false
+  },
+  "git": {
+    "isRepo": true,
+    "branch": "main",
+    "headShort": "9ab19df",
+    "dirtyCount": 5
+  },
+  "directoryTree": [
+    ".github/",
+    ".github/workflows/",
+    ".gitignore",
+    ".idea/",
+    ".idea/.gitignore",
+    ".idea/AndroidProjectSystem.xml",
+    ".idea/artifacts/",
+    ".idea/caches/",
+    ".idea/codeStyles/",
+    ".idea/compiler.xml",
+    ".idea/deploymentTargetSelector.xml",
+    ".idea/deviceManager.xml",
+    ".idea/gradle.xml",
+    ".idea/markdown.xml",
+    ".idea/misc.xml",
+    ".idea/runConfigurations.xml",
+    ".idea/shelf/",
+    ".idea/vcs.xml",
+    ".idea/workspace.xml",
+    ".kotlin/",
+    ".kotlin/errors/",
+    ".kotlin/sessions/",
+    "AGENTS.md",
+    "androidApp/",
+    "androidApp/build.gradle.kts",
+    "androidApp/src/",
+    "build.gradle.kts",
+    "cinchrt-agent-context.txt",
+    "composeApp/",
+    "composeApp/build.gradle.kts",
+    "composeApp/src/",
+    "desktopApp/",
+    "desktopApp/build.gradle.kts",
+    "desktopApp/src/",
+    "docs/",
+    "docs/DEVELOPER_SETUP.md",
+    "factory/",
+    "factory/lessons/",
+    "factory/proposals/",
+    "factory/runs/",
+    "factory/specs/",
+    "gradle/",
+    "gradle/libs.versions.toml",
+    "gradle/wrapper/",
+    "gradle.properties",
+    "gradlew",
+    "gradlew.bat",
+    "jvm-services/",
+    "jvm-services/build.gradle.kts",
+    "jvm-services/src/",
+    "LICENSE.md",
+    "local.properties",
+    "README.md",
+    "settings.gradle.kts",
+    "shared/",
+    "shared/build.gradle.kts",
+    "shared/src/"
+  ]
+}

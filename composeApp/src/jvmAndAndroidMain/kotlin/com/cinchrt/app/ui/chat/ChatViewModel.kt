@@ -3,6 +3,9 @@ package com.cinchrt.app.ui.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
+import com.cinchrt.app.runtime.GpuAcceleratorSetupController
+import com.cinchrt.app.runtime.GpuAcceleratorSetupState
+import com.cinchrt.app.runtime.NoOpGpuAcceleratorSetupController
 import com.cinchrt.app.storage.InstalledModelsRepository
 import com.cinchrt.app.web.WebSearchTokenStore
 import com.cinchrt.app.workspace.WorkspacesRepository
@@ -72,6 +75,7 @@ data class ChatScreenUiState(
     val maskedWebSearchApiKey: String? = null,
     val statusMessage: String? = null,
     val activeExternalToolCount: Int = 0,
+    val gpuSetupState: GpuAcceleratorSetupState = GpuAcceleratorSetupState.NotApplicable,
 ) {
     val selectedModel: InstalledModelRecord?
         get() = installedModels.firstOrNull { it.id == selectedModelId }
@@ -100,6 +104,7 @@ class ChatViewModel(
     private val connectivityProvider: NetworkConnectivityProvider? = null,
     private val workspacesRepository: WorkspacesRepository? = null,
     private val activeExternalToolCountFlow: StateFlow<Int>? = null,
+    private val gpuAcceleratorSetupController: GpuAcceleratorSetupController = NoOpGpuAcceleratorSetupController,
 ) : ViewModel() {
 
     private val emptyWorkspaceFlow = MutableStateFlow<WorkspaceRecord?>(null)
@@ -115,13 +120,20 @@ class ChatViewModel(
         ),
     )
 
-    val uiState: StateFlow<ChatScreenUiState> = combine(
+    private val sessionAndControlsFlow = combine(
         localControls,
         installedModelsRepository.models,
         chatSessionController.uiState,
+    ) { controls, installed, session ->
+        Triple(controls, installed, session)
+    }
+
+    val uiState: StateFlow<ChatScreenUiState> = combine(
+        sessionAndControlsFlow,
         workspacesRepository?.activeWorkspace ?: emptyWorkspaceFlow,
         activeExternalToolCountFlow ?: emptyExternalToolCountFlow,
-    ) { controls, installed, session, activeWorkspace, activeExternalToolCount ->
+        gpuAcceleratorSetupController.state,
+    ) { (controls, installed, session), activeWorkspace, activeExternalToolCount, gpuSetupState ->
         val effectiveSelectedId = when {
             controls.selectedModelId != null && installed.any { it.id == controls.selectedModelId } ->
                 controls.selectedModelId
@@ -155,6 +167,7 @@ class ChatViewModel(
             maskedWebSearchApiKey = controls.maskedWebSearchApiKey,
             statusMessage = controls.statusMessage,
             activeExternalToolCount = activeExternalToolCount,
+            gpuSetupState = gpuSetupState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -168,6 +181,7 @@ class ChatViewModel(
             hasWebSearchApiKey = localControls.value.hasWebSearchApiKey,
             maskedWebSearchApiKey = localControls.value.maskedWebSearchApiKey,
             activeExternalToolCount = activeExternalToolCountFlow?.value ?: 0,
+            gpuSetupState = gpuAcceleratorSetupController.state.value,
         ),
     )
 
@@ -486,6 +500,18 @@ class ChatViewModel(
     fun clearMessages() {
         chatSessionController.clearMessages()
         localControls.update { it.copy(localErrorMessage = null, statusMessage = null) }
+    }
+
+    fun startGpuSetupDownload() {
+        gpuAcceleratorSetupController.startDownload()
+    }
+
+    fun cancelGpuSetupDownload() {
+        gpuAcceleratorSetupController.cancelDownload()
+    }
+
+    fun refreshGpuSetupStatus() {
+        gpuAcceleratorSetupController.refreshStatus()
     }
 
     fun requiresHighRamConfirmation(

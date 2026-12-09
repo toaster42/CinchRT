@@ -1,0 +1,8 @@
+{
+    "runId":  "RUN-20261209-001",
+    "specPath":  "factory/specs/SPEC-009-phase4b-desktop-packaging-dxc-downloader.md",
+    "specSha256":  "f0c816a5c8cef92da153bc82d2672cae8642f858ec53ba02dc3c94420dafb80c",
+    "targetProject":  ".",
+    "approvedAtUtc":  "2026-12-09T01:27:28Z",
+    "approvedBy":  "user"
+}

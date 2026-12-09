@@ -35,6 +35,23 @@ class WindowsDxcPreloader(
     private val lock = Any()
     private var cachedLoaded: DxcPreloadResult.Loaded? = null
 
+    fun isSupportedPlatform(): Boolean = isWindowsX64()
+
+    fun findInstalledDirectory(): File? = synchronized(lock) {
+        if (!isWindowsX64()) {
+            return@synchronized null
+        }
+        cachedLoaded?.let { return@synchronized it.directory }
+        for (candidateDir in candidateDirectories()) {
+            val dxilFile = File(candidateDir, DXIL_DLL)
+            val dxcompilerFile = File(candidateDir, DXCOMPILER_DLL)
+            if (dxilFile.isFile && dxcompilerFile.isFile) {
+                return@synchronized candidateDir
+            }
+        }
+        null
+    }
+
     fun preloadIfNeeded(): DxcPreloadResult = synchronized(lock) {
         if (!isWindowsX64()) {
             return@synchronized DxcPreloadResult.SkippedNonWindows

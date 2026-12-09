@@ -56,6 +56,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinchrt.app.models.ModelExportProgress
+import com.cinchrt.app.runtime.GpuAcceleratorSetupState
+import com.cinchrt.app.ui.components.GpuAcceleratorSetupBanner
 import com.cinchrt.app.ui.platform.LocalPlatformUiActions
 import com.cinchrt.shared.model.DownloadStatus
 import com.cinchrt.shared.model.InstalledModelRecord
@@ -156,6 +158,15 @@ fun ModelsScreen(
                         onImportSafModel = launchSafImport,
                     )
                 }
+                if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
+                    item(key = "gpu_dxc_setup_banner") {
+                        GpuAcceleratorSetupBanner(
+                            state = uiState.gpuSetupState,
+                            onStartDownload = viewModel::startGpuSetupDownload,
+                            onCancelDownload = viewModel::cancelGpuSetupDownload,
+                        )
+                    }
+                }
                 item {
                     StatusAndErrorBanners(
                         statusMessage = uiState.statusMessage,
@@ -178,6 +189,7 @@ fun ModelsScreen(
                     items(uiState.installedModels, key = { it.record.id }) { item ->
                         InstalledModelCard(
                             item = item,
+                            supportsTermuxSetup = platformUiActions.supportsTermuxSetup,
                             exportingModelId = uiState.exportingModelId,
                             exportProgress = uiState.exportProgress,
                             onUseInChat = { onOpenModelInChat(item.record) },
@@ -241,6 +253,15 @@ fun ModelsScreen(
                     onImportSafModel = launchSafImport,
                 )
             }
+            if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
+                item(key = "gpu_dxc_setup_banner") {
+                    GpuAcceleratorSetupBanner(
+                        state = uiState.gpuSetupState,
+                        onStartDownload = viewModel::startGpuSetupDownload,
+                        onCancelDownload = viewModel::cancelGpuSetupDownload,
+                    )
+                }
+            }
             item {
                 StatusAndErrorBanners(
                     statusMessage = uiState.statusMessage,
@@ -259,6 +280,7 @@ fun ModelsScreen(
                 items(uiState.installedModels, key = { "inst_${it.record.id}" }) { item ->
                     InstalledModelCard(
                         item = item,
+                        supportsTermuxSetup = platformUiActions.supportsTermuxSetup,
                         exportingModelId = uiState.exportingModelId,
                         exportProgress = uiState.exportProgress,
                         onUseInChat = { onOpenModelInChat(item.record) },
@@ -473,6 +495,7 @@ private fun EmptyInstalledModelsCard() {
 @Composable
 private fun InstalledModelCard(
     item: InstalledModelUiItem,
+    supportsTermuxSetup: Boolean,
     exportingModelId: String?,
     exportProgress: ModelExportProgress?,
     onUseInChat: () -> Unit,
@@ -498,7 +521,7 @@ private fun InstalledModelCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     val sourceLabel = if (record.source == ModelSource.LOCAL_IMPORT) {
-                        "Local SAF Import"
+                        if (supportsTermuxSetup) "Local SAF Import" else "Local File Import"
                     } else {
                         "Catalog Download"
                     }
