@@ -57,7 +57,7 @@ To install onto a connected device with USB debugging enabled:
 adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
-> **Note:** If a CI-built debug APK (or another machine's local debug build) is already installed on the device, Android will reject `adb install -r` with `INSTALL_FAILED_UPDATE_INCOMPATIBLE` because the debug signing keys differ. See [Section 6](#6-debug-apks-vs-planned-production-release-signing) to export your models before uninstalling.
+> **Note:** Both CI and local `:androidApp:assembleDebug` builds now share the static debug keystore at `androidApp/debug.keystore`, so `adb install -r` works across static-key debug builds. If an older ephemeral-key debug APK (or a differently signed build) is already installed on the device, Android will reject `adb install -r` with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`—see [Section 6](#6-debug-apks-vs-planned-production-release-signing) to export your models before uninstalling.
 
 ---
 
@@ -139,8 +139,8 @@ Get-Content .\cinchrt-<tag-or-sha>-debug.apk.sha256
 ```
 
 **Important caveats for CI debug APKs:**
-1. **Not production-signed:** Each CI run signs `:androidApp:assembleDebug` with an **ephemeral runner-generated debug keystore**. These APKs are intended strictly for testing and development.
-2. **No in-place upgrade across keystores:** Reinstalling a debug APK signed with a different CI runner or local debug keystore requires uninstalling the existing app, which deletes app-private `filesDir/models/`. Use **SAF Export** in the **Models** tab first.
+1. **Not production-signed:** Each CI run signs `:androidApp:assembleDebug` with the repository's **static debug keystore** (`androidApp/debug.keystore`, SHA-256 `C5:7C:89:15:8B:B2:22:E4:AD:F1:0B:19:B8:C0:4A:0F:35:B2:D7:52:23:E7:BC:31:D5:D5:BF:19:23:4E:FD:92`). These APKs are intended strictly for testing and development.
+2. **Upgrading across keystores:** Static-key debug APKs share a signing identity across CI and local `:androidApp:assembleDebug` builds, allowing in-place upgrades. However, if you are upgrading from an older ephemeral-key debug APK (or switching to/from a production release), uninstalling the existing app is required and deletes app-private `filesDir/models/`. Use **SAF Export** in the **Models** tab first.
 
 ### Planned Production Signed-Release Process
 Once production releases are enabled, signing will follow a maintainer-managed release pipeline (keys are never committed to the repository):
