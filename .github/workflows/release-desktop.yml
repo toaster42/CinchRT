@@ -1,0 +1,203 @@
+# Builds and packages unsigned CinchRT Desktop installers (.msi, .dmg, .deb) and portable bundles (.zip).
+#
+# IMPORTANT:
+# - Code signing & notarization certificates (Windows Authenticode, Apple Developer ID) are not configured yet;
+#   produced installers are unsigned testing/development releases.
+# - Windows GPU acceleration (dxil.dll / dxcompiler.dll) is NOT bundled in these installers; Windows users can
+#   opt in to download verified official Microsoft DXC binaries directly inside the CinchRT Desktop app.
+name: Release Desktop Installers & Portable Bundles
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing release tag to attach desktop packages to (leave blank to upload as workflow artifact only)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-package-desktop:
+    name: Package Desktop (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            gradle_tasks: ":desktopApp:packageMsi :desktopApp:packagePortableZip"
+          - os: macos-latest
+            platform: macos-arm64
+            gradle_tasks: ":desktopApp:packageDmg"
+          - os: ubuntu-latest
+            platform: linux-x64
+            gradle_tasks: ":desktopApp:packageDeb :desktopApp:packagePortableZip"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (shared/composeApp toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up JDK 21 (desktopApp toolchain & jpackage)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve Desktop package version & release tag
+        id: version
+        shell: bash
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG="${EVENT_TAG:-$INPUT_TAG}"
+          CANDIDATE="${TAG#[vV]}"
+          DESKTOP_VERSION="1.0.0"
+
+          if [[ "$CANDIDATE" =~ ^([1-9][0-9]*)\.([0-9]+)\.([0-9]+)$ ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            BUILD="${BASH_REMATCH[3]}"
+            if (( MAJOR <= 255 && MINOR <= 255 && BUILD <= 65535 )); then
+              DESKTOP_VERSION="${MAJOR}.${MINOR}.${BUILD}"
+            fi
+          fi
+
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "desktop_version=${DESKTOP_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run shared & desktop test gate
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            if ! command -v xvfb-run >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y xvfb
+            fi
+            xvfb-run -a ./gradlew :shared:jvmTest :jvm-services:test :composeApp:desktopTest :desktopApp:test --no-daemon
+          else
+            ./gradlew :shared:jvmTest :jvm-services:test :composeApp:desktopTest :desktopApp:test --no-daemon
+          fi
+
+      - name: Package Desktop distributions
+        shell: bash
+        env:
+          DESKTOP_VERSION: ${{ steps.version.outputs.desktop_version }}
+        run: |
+          ./gradlew ${{ matrix.gradle_tasks }} "-Pcinchrt.desktopVersion=${DESKTOP_VERSION}" --no-daemon
+
+      - name: Collect installers, portable bundles, and SHA-256 checksums
+        shell: bash
+        run: |
+          rm -rf dist
+          mkdir -p dist
+
+          if [ -d "desktopApp/build/compose/binaries/main" ]; then
+            while IFS= read -r -d '' pkg_file; do
+              cp "$pkg_file" dist/
+            done < <(find desktopApp/build/compose/binaries/main -maxdepth 2 -type f \( -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \) -print0)
+          fi
+
+          if [ -d "desktopApp/build/distributions" ]; then
+            while IFS= read -r -d '' zip_file; do
+              cp "$zip_file" dist/
+            done < <(find desktopApp/build/distributions -maxdepth 1 -type f \( -name '*.zip' -o -name '*.zip.sha256' \) -print0)
+          fi
+
+          sha256_cmd() {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$1"
+            else
+              shasum -a 256 "$1"
+            fi
+          }
+
+          verify_sha256_cmd() {
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum -c "$1"
+            else
+              shasum -a 256 -c "$1"
+            fi
+          }
+
+          ARTIFACT_COUNT=0
+          (
+            cd dist
+            for f in *.msi *.dmg *.deb *.zip; do
+              [ -e "$f" ] || continue
+              ARTIFACT_COUNT=$((ARTIFACT_COUNT + 1))
+              if [ -f "${f}.sha256" ]; then
+                verify_sha256_cmd "${f}.sha256"
+              else
+                sha256_cmd "$f" > "${f}.sha256"
+              fi
+            done
+            if [ "$ARTIFACT_COUNT" -eq 0 ]; then
+              echo "No desktop installer or portable archive artifacts were produced in dist/." >&2
+              exit 1
+            fi
+          )
+
+          ls -lh dist/
+
+      - name: Upload Desktop workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinchrt-desktop-${{ matrix.platform }}
+          path: dist/*
+          retention-days: 14
+
+      - name: Attach Desktop artifacts and checksums to GitHub Release
+        if: steps.version.outputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+        run: |
+          shopt -s nullglob
+          ASSETS=(dist/*)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "No assets found in dist/ to upload." >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${ASSETS[@]}" --clobber
+
+      - name: Write Desktop packaging summary
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DESKTOP_VERSION: ${{ steps.version.outputs.desktop_version }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+        run: |
+          {
+            echo "## CinchRT Desktop Package Summary (${PLATFORM})"
+            echo ""
+            echo "- **Version:** \`${DESKTOP_VERSION}\`"
+            echo "- **Signing:** Unsigned testing/development distribution"
+            if [ -n "$RELEASE_TAG" ]; then
+              echo "- **Attached Release Tag:** \`${RELEASE_TAG}\`"
+            else
+              echo "- **Destination:** Workflow artifact (\`cinchrt-desktop-${PLATFORM}\`, 14-day retention)"
+            fi
+            echo ""
+            echo "### Artifacts & SHA-256 Checksums"
+            for sha_file in dist/*.sha256; do
+              [ -e "$sha_file" ] || continue
+              echo "- \`$(cat "$sha_file")\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
