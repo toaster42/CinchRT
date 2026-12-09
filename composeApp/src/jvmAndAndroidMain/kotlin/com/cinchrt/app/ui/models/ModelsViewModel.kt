@@ -8,6 +8,9 @@ import com.cinchrt.app.models.ModelExportProgress
 import com.cinchrt.app.models.ModelFileTransfer
 import com.cinchrt.app.models.ModelStorageUsage
 import com.cinchrt.app.runtime.DeviceMemoryMonitor
+import com.cinchrt.app.runtime.GpuAcceleratorSetupController
+import com.cinchrt.app.runtime.GpuAcceleratorSetupState
+import com.cinchrt.app.runtime.NoOpGpuAcceleratorSetupController
 import com.cinchrt.app.storage.InstalledModelsRepository
 import com.cinchrt.shared.model.DownloadProgress
 import com.cinchrt.shared.model.InstalledModelRecord
@@ -55,6 +58,7 @@ data class ModelsUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val pendingHighRamEntry: ModelCatalogEntry? = null,
+    val gpuSetupState: GpuAcceleratorSetupState = GpuAcceleratorSetupState.NotApplicable,
 )
 
 private data class ModelsLocalState(
@@ -70,6 +74,7 @@ private data class ModelsLocalState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val pendingHighRamEntry: ModelCatalogEntry? = null,
+    val gpuSetupState: GpuAcceleratorSetupState = GpuAcceleratorSetupState.NotApplicable,
 )
 
 class ModelsViewModel(
@@ -80,6 +85,7 @@ class ModelsViewModel(
     private val installedModelsRepository: InstalledModelsRepository,
     private val modelDownloadController: ModelDownloadController,
     private val modelFileTransfer: ModelFileTransfer,
+    private val gpuAcceleratorSetupController: GpuAcceleratorSetupController = NoOpGpuAcceleratorSetupController,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(
@@ -97,7 +103,8 @@ class ModelsViewModel(
         localState,
         installedModelsRepository.models,
         modelDownloadController.downloadStates,
-    ) { local, installed, downloads ->
+        gpuAcceleratorSetupController.state,
+    ) { local, installed, downloads, gpuSetupState ->
         val installedByCatalogId = installed
             .filter { it.catalogEntryId != null }
             .associateBy { it.catalogEntryId!! }
@@ -158,6 +165,7 @@ class ModelsViewModel(
             statusMessage = local.statusMessage,
             errorMessage = local.errorMessage,
             pendingHighRamEntry = local.pendingHighRamEntry,
+            gpuSetupState = gpuSetupState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -190,6 +198,7 @@ class ModelsViewModel(
             selectedCatalogId = local.selectedCatalogId,
             hasHfToken = local.hasHfToken,
             maskedHfToken = local.maskedHfToken,
+            gpuSetupState = gpuAcceleratorSetupController.state.value,
         )
     }
 
@@ -514,6 +523,18 @@ class ModelsViewModel(
 
     fun clearMessages() {
         localState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    fun startGpuSetupDownload() {
+        gpuAcceleratorSetupController.startDownload()
+    }
+
+    fun cancelGpuSetupDownload() {
+        gpuAcceleratorSetupController.cancelDownload()
+    }
+
+    fun refreshGpuSetupStatus() {
+        gpuAcceleratorSetupController.refreshStatus()
     }
 
     private companion object {
