@@ -288,6 +288,12 @@ class ComposeAppDesktopUiTest {
         composeRule.onNodeWithTag("saf_import_button").performClick()
         composeRule.waitForIdle()
         assertEquals(1, harness.installedModelsRepository.models.value.size)
+        composeRule.onNodeWithText("Local File Import", substring = true).assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("Local SAF Import", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
 
         composeRule.onNodeWithTag("nav_workspace").performClick()
         composeRule.waitForIdle()
@@ -296,6 +302,12 @@ class ComposeAppDesktopUiTest {
         assertEquals(
             workspaceDir.absolutePath,
             harness.workspacesRepository.activeWorkspace.value?.termuxPath,
+        )
+        composeRule.onNodeWithText("Local Folder").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("TERMUX_POSIX", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
         )
     }
 

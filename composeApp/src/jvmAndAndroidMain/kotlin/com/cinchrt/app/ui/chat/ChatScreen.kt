@@ -78,6 +78,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cinchrt.app.runtime.GpuAcceleratorSetupState
+import com.cinchrt.app.ui.components.GpuAcceleratorSetupBanner
 import com.cinchrt.app.ui.models.HighRamConfirmationDialog
 import com.cinchrt.app.ui.platform.LocalPlatformUiActions
 import com.cinchrt.shared.agent.HitlApprovalMode
@@ -170,6 +172,13 @@ fun ChatScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
+                    GpuAcceleratorSetupBanner(
+                        state = uiState.gpuSetupState,
+                        onStartDownload = viewModel::startGpuSetupDownload,
+                        onCancelDownload = viewModel::cancelGpuSetupDownload,
+                    )
+                }
                 ChatRuntimeControlsCard(
                     uiState = uiState,
                     callbacks = runtimeCallbacks,
@@ -268,6 +277,14 @@ fun ChatScreen(
                         }
                     }
                 }
+            }
+
+            if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
+                GpuAcceleratorSetupBanner(
+                    state = uiState.gpuSetupState,
+                    onStartDownload = viewModel::startGpuSetupDownload,
+                    onCancelDownload = viewModel::cancelGpuSetupDownload,
+                )
             }
 
             ChatConversationPane(
