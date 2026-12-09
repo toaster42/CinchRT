@@ -1,0 +1,31 @@
+{
+  "runId": "RUN-20261209-001",
+  "specPath": "factory/specs/SPEC-009-phase4b-desktop-packaging-dxc-downloader.md",
+  "targetProject": ".",
+  "generatedAtUtc": "2026-12-09T04:23:06Z",
+  "totalDurationSec": 10498.23,
+  "phaseDurationsSec": {
+    "phase1_architect": 380.7,
+    "phase2_waves": 6499.07,
+    "phase3_verify": 498.04,
+    "phase4_remediation": 2538.22,
+    "phase5_release": 36.43,
+    "phase6_retro": 539.58
+  },
+  "toolCalls": 294,
+  "toolFailures": 7,
+  "timeoutEvents": 0,
+  "remediationRounds": 2,
+  "firstPassApproved": false,
+  "readiness": "gate2_pending",
+  "models": {
+    "architect": "pro",
+    "builder": "flash",
+    "fix_escalation": "pro",
+    "reviewer": "pro",
+    "qa": "flash",
+    "visual_qa": "pro",
+    "release": "flash_lite",
+    "retro": "pro"
+  }
+}

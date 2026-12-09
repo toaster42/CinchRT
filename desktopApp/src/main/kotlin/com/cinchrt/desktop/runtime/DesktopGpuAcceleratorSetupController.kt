@@ -9,6 +9,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +45,7 @@ class DesktopGpuAcceleratorSetupController internal constructor(
 
     private val lock = Any()
     private var activeJob: Job? = null
+    private val pendingCancelJobs = mutableListOf<Job>()
     private var activeGeneration: Long = 0L
 
     private val _state = MutableStateFlow(computeIdleState())
@@ -49,7 +53,7 @@ class DesktopGpuAcceleratorSetupController internal constructor(
 
     override fun refreshStatus() {
         synchronized(lock) {
-            if (activeJob?.isActive == true) {
+            if (hasActiveOrPendingJobLocked()) {
                 return
             }
             _state.value = computeIdleState()
@@ -57,13 +61,12 @@ class DesktopGpuAcceleratorSetupController internal constructor(
     }
 
     override fun startDownload() {
-        val job: Job
         synchronized(lock) {
             if (!preloader.isSupportedPlatform()) {
                 _state.value = GpuAcceleratorSetupState.NotApplicable
                 return
             }
-            if (activeJob?.isActive == true) {
+            if (hasActiveOrPendingJobLocked()) {
                 return
             }
             if (!scope.isActive) {
@@ -88,12 +91,18 @@ class DesktopGpuAcceleratorSetupController internal constructor(
                 }
             }
 
+            pendingCancelJobs.removeAll { it.isCompleted }
+            val jobsToAwait = pendingCancelJobs.toList()
             val generation = ++activeGeneration
             _state.value = GpuAcceleratorSetupState.Downloading(bytesDownloaded = 0L, totalBytes = null)
 
             var launchedJob: Job? = null
-            launchedJob = scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
+            val createdJob = scope.launch(ioDispatcher, start = CoroutineStart.LAZY) {
                 try {
+                    for (priorJob in jobsToAwait) {
+                        priorJob.cancelAndJoin()
+                    }
+                    currentCoroutineContext().ensureActive()
                     val result = downloadRunner { progress ->
                         synchronized(lock) {
                             if (activeGeneration == generation && activeJob === launchedJob) {
@@ -128,8 +137,10 @@ class DesktopGpuAcceleratorSetupController internal constructor(
                             if (activeJob === launchedJob) {
                                 activeJob = null
                             }
+                            if (activeGeneration == generation) {
+                                refreshStatus()
+                            }
                         }
-                        refreshStatus()
                     }
                     throw cancelled
                 } catch (error: Throwable) {
@@ -147,30 +158,54 @@ class DesktopGpuAcceleratorSetupController internal constructor(
                     }
                 }
             }
-            activeJob = launchedJob
-            job = launchedJob
-        }
-
-        job.start()
-        if (job.isCancelled) {
-            synchronized(lock) {
-                if (activeJob === job) {
-                    activeJob = null
+            launchedJob = createdJob
+            activeJob = createdJob
+            createdJob.invokeOnCompletion { cause ->
+                synchronized(lock) {
+                    pendingCancelJobs.remove(createdJob)
+                    if (activeJob === createdJob) {
+                        activeJob = null
+                        if (cause is CancellationException && activeGeneration == generation) {
+                            _state.value = computeIdleState()
+                        }
+                    }
                 }
             }
-            refreshStatus()
+            // Start under lock so activeJob is never exposed in the unstarted LAZY (NEW) state.
+            val started = createdJob.start()
+            if (!started || createdJob.isCancelled) {
+                if (activeJob === createdJob) {
+                    activeJob = null
+                }
+                if (activeGeneration == generation) {
+                    _state.value = computeIdleState()
+                }
+            }
         }
     }
 
     override fun cancelDownload() {
         val jobToCancel: Job?
+        val cancelGeneration: Long
         synchronized(lock) {
-            activeGeneration += 1
+            cancelGeneration = ++activeGeneration
             jobToCancel = activeJob
             activeJob = null
+            if (jobToCancel != null && !jobToCancel.isCompleted) {
+                pendingCancelJobs.add(jobToCancel)
+            }
         }
         jobToCancel?.cancel()
-        refreshStatus()
+        synchronized(lock) {
+            if (activeGeneration == cancelGeneration && !hasActiveOrPendingJobLocked()) {
+                _state.value = computeIdleState()
+            }
+        }
+    }
+
+    private fun hasActiveOrPendingJobLocked(): Boolean {
+        val currentJob = activeJob ?: return false
+        return !currentJob.isCompleted && !currentJob.isCancelled
     }
 
     private fun computeIdleState(): GpuAcceleratorSetupState {

@@ -1,0 +1,84 @@
+{
+  "runId": "RUN-20261209-001",
+  "specPath": "factory/specs/SPEC-009-phase4b-desktop-packaging-dxc-downloader.md",
+  "specSha256": "f0c816a5c8cef92da153bc82d2672cae8642f858ec53ba02dc3c94420dafb80c",
+  "targetProject": ".",
+  "verifiedAtUtc": "2026-12-09T04:13:02Z",
+  "commands": [
+    {
+      "name": "full_suite_build_test_lint",
+      "command": "gradle.bat :shared:jvmTestClasses :jvm-services:testClasses :composeApp:compileAndroidMain :composeApp:compileKotlinDesktop :desktopApp:compileKotlin :shared:jvmTest --rerun :jvm-services:test --rerun :composeApp:desktopTest --rerun :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun :androidApp:lintDebug :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "desktop_packaging_and_runtime_module_verification",
+      "command": "gradle.bat :desktopApp:createDistributable --rerun :desktopApp:verifyPackagedRuntimeModules --rerun :desktopApp:packagePortableZip --rerun \"-Pkotlin.compiler.execution.strategy=in-process\" --no-daemon --offline (BypassSandbox: true, JAVA_TOOL_OPTIONS active)",
+      "exitCode": 0
+    },
+    {
+      "name": "portable_zip_trimmed_jar_and_runtime_report_check",
+      "command": "python -B - (verify cinchrt-1.0.0-windows-x64-portable.zip + .sha256 + CinchRT/runtime/release jdk.management + trimmed litertlm-jvm-0.19.1 JAR JNI entries + verify-packaged-runtime-modules.txt)",
+      "exitCode": 0
+    },
+    {
+      "name": "workflow_and_binary_check",
+      "command": "python -B - (verify .github/workflows/release-desktop.yml matrix/JDK21/tests/checksums + zero proprietary DLL/SO/DYLIB/DXC zips in git)",
+      "exitCode": 0
+    }
+  ],
+  "summary": {
+    "totalSuites": 124,
+    "totalTests": 668,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 1,
+    "modules": {
+      ":shared:jvmTest": { "suites": 37, "tests": 191, "failures": 0, "errors": 0, "skipped": 0 },
+      ":jvm-services:test": { "suites": 17, "tests": 106, "failures": 0, "errors": 0, "skipped": 0 },
+      ":composeApp:desktopTest": { "suites": 3, "tests": 14, "failures": 0, "errors": 0, "skipped": 0 },
+      ":desktopApp:test": { "suites": 17, "tests": 81, "failures": 0, "errors": 0, "skipped": 1 },
+      ":androidApp:testDebugUnitTest": { "suites": 50, "tests": 276, "failures": 0, "errors": 0, "skipped": 0 }
+    },
+    "lint": "PASS (:androidApp:lintDebug)",
+    "build": "PASS (:shared:jvmTestClasses, :jvm-services:testClasses, :composeApp:compileAndroidMain, :composeApp:compileKotlinDesktop, :desktopApp:compileKotlin, :desktopApp:createDistributable, :desktopApp:verifyPackagedRuntimeModules, :desktopApp:packagePortableZip, :androidApp:assembleDebug)"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "WindowsDxcDownloaderTest & DesktopGpuAcceleratorSetupControllerTest (16 tests, including REV-002 & REV-004 cancellation/concurrency regression tests) in :desktopApp:test passed against MockWebServer (HTTPS & host allowlist enforcement, redirect cookie/auth stripping, SHA-256 verification & mismatch rejection, zip-slip path confinement, 4-file allowlist extraction into native/windows-x64/, cooperative cancellation cleanup with UUID temp archives, and WindowsDxcPreloader.preloadIfNeeded() activation)."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "GpuAcceleratorSetupBannerTest (:composeApp:desktopTest), DesktopAppUiTest (:desktopApp:test), DesktopAppContainerTest (:desktopApp:test), and AndroidGpuSetupAndLabelsTest (:androidApp:testDebugUnitTest) passed: banner renders Missing/Downloading/Verifying/Extracting/Ready/Error states, invokes startDownload()/cancelDownload(), and hides completely on NotApplicable (Android and non-Windows)."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "GpuAcceleratorSetupBannerTest, ComposeAppDesktopUiTest, and DesktopAppUiTest verified Desktop displays 'Local File Import' (not 'Local SAF Import') and 'Local Folder' (not 'TERMUX_POSIX'); AndroidGpuSetupAndLabelsTest + all 50 Android test suites (276 tests) passed preserving Android SAF/TERMUX_POSIX labels."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "Inspected packaged CinchRT/app/litertlm-jvm-0.19.1-8ed96acae1ca6817263fc536b6d7e.jar inside cinchrt-1.0.0-windows-x64-portable.zip: contains com/google/ai/edge/litertlm/jni/windows-x86_64/litertlm_jni.dll and excludes darwin-aarch64, linux-x86_64, and linux-aarch64."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": ":desktopApp:createDistributable, :desktopApp:verifyPackagedRuntimeModules, and :desktopApp:packagePortableZip all exited 0 with JAVA_TOOL_OPTIONS active: produced desktopApp/build/distributions/cinchrt-1.0.0-windows-x64-portable.zip (120.09 MB) + matching .sha256 (18d5454c3f149508f1f175cdb3e97125ad2a8e8223740b2f81a36b597d252522) containing CinchRT/CinchRT.exe, CinchRT/runtime/release with jdk.management, trimmed litertlm-jvm JAR, zero proprietary DXC DLLs, and verify-packaged-runtime-modules.txt (PROBE_OK totalRamMb=24317 catalogCount=5)."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "Verified .github/workflows/release-desktop.yml (203 lines, 0 tabs) defines JDK 21 matrix builds for windows-latest (:desktopApp:packageMsi :desktopApp:packagePortableZip), macos-latest (:desktopApp:packageDmg), and ubuntu-latest (:desktopApp:packageDeb :desktopApp:packagePortableZip) with 4-module test gates, SHA-256 checksums, and gh release upload."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": "Full 5-module Gradle suite (:shared:jvmTest 191/191, :jvm-services:test 106/106, :composeApp:desktopTest 14/14, :desktopApp:test 81/81 [1 pre-existing Windows symlink Assume skip], :androidApp:testDebugUnitTest 276/276, :androidApp:lintDebug, :androidApp:assembleDebug) passed with 0 failures and 0 errors (124 suites, 668 tests)."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}

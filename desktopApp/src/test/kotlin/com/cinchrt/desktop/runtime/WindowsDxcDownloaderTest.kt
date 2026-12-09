@@ -3,13 +3,16 @@ package com.cinchrt.desktop.runtime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -415,6 +418,103 @@ class WindowsDxcDownloaderTest {
             assertTrue(caughtCancellation)
             assertTrue(loadedPaths.isEmpty())
             assertEquals(emptyList<String>(), targetDir.listFiles()?.map { it.name }.orEmpty())
+        } finally {
+            runCatching { server.shutdown() }
+        }
+    }
+
+    @Test
+    fun `concurrent cancelled and restarted downloadAndInstall invocations use distinct temp archives and succeed cleanly`() = runBlocking {
+        val appConfigDir = tempFolder.newFolder("config")
+        val targetDir = File(appConfigDir, "native/windows-x64")
+        val loadedPaths = mutableListOf<String>()
+        val preloader = createWindowsPreloader(appConfigDir, loadedPaths)
+
+        val validZipBytes = createValidDxcZipBytes()
+        val validSha256 = sha256Hex(validZipBytes)
+
+        val tls = createLocalhostTls()
+        val server = MockWebServer()
+        server.useHttps(tls.sslContext.socketFactory, false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/slow.zip" -> MockResponse()
+                    .setResponseCode(200)
+                    .setBody("A".repeat(4096))
+                    .throttleBody(16, 100, TimeUnit.MILLISECONDS)
+                "/good.zip" -> MockResponse()
+                    .setResponseCode(200)
+                    .setBody(Buffer().write(validZipBytes))
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        try {
+            server.start()
+            val client = createTrustedClient(tls)
+
+            val downloader1 = WindowsDxcDownloader(
+                appConfigDir = appConfigDir,
+                windowsDxcPreloader = preloader,
+                downloadUrl = "https://localhost:${server.port}/slow.zip",
+                expectedSha256 = "0".repeat(64),
+                allowedHosts = setOf("localhost"),
+                httpClient = client,
+            )
+            val downloader2 = WindowsDxcDownloader(
+                appConfigDir = appConfigDir,
+                windowsDxcPreloader = preloader,
+                downloadUrl = "https://localhost:${server.port}/good.zip",
+                expectedSha256 = validSha256,
+                allowedHosts = setOf("localhost"),
+                httpClient = client,
+            )
+
+            val firstBytesReceived = CompletableDeferred<Unit>()
+            val job1 = launch(Dispatchers.IO) {
+                downloader1.downloadAndInstall { progress ->
+                    if (progress is DxcDownloadProgress.Downloading && progress.bytesDownloaded > 0L) {
+                        firstBytesReceived.complete(Unit)
+                    }
+                }
+            }
+
+            withTimeout(5_000L) {
+                firstBytesReceived.await()
+            }
+            val tmpFilesDuringJob1 = targetDir.listFiles()
+                ?.map { it.name }
+                ?.filter {
+                    it.startsWith(WindowsDxcDownloader.TEMP_ARCHIVE_FILE_PREFIX) &&
+                        it.endsWith(WindowsDxcDownloader.TEMP_ARCHIVE_FILE_SUFFIX)
+                }
+                .orEmpty()
+            assertEquals(1, tmpFilesDuringJob1.size)
+
+            // Cancel job1 and immediately launch job2 without waiting for job1 to unwind
+            job1.cancel()
+            val job2 = async(Dispatchers.IO) {
+                downloader2.downloadAndInstall()
+            }
+
+            val result2 = withTimeout(5_000L) {
+                job1.join()
+                job2.await()
+            }
+
+            assertTrue("Expected restarted download to succeed, got ${result2.exceptionOrNull()}", result2.isSuccess)
+            val finalNames = targetDir.listFiles()?.map { it.name }?.toSet().orEmpty()
+            assertEquals(
+                setOf("dxil.dll", "dxcompiler.dll", "LICENSE-MS.txt", "LICENSE-LLVM.txt"),
+                finalNames,
+            )
+            assertEquals(
+                listOf(
+                    File(targetDir, "dxil.dll").absolutePath,
+                    File(targetDir, "dxcompiler.dll").absolutePath,
+                ),
+                loadedPaths,
+            )
         } finally {
             runCatching { server.shutdown() }
         }

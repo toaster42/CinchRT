@@ -93,7 +93,7 @@ class WindowsDxcDownloader(
             return Result.failure(error)
         }
 
-        val tmpZipFile = File(targetDir, TEMP_ARCHIVE_FILE_NAME)
+        val tmpZipFile = File(targetDir, "$TEMP_ARCHIVE_FILE_PREFIX${UUID.randomUUID()}$TEMP_ARCHIVE_FILE_SUFFIX")
         var stagingDir: File? = null
 
         return try {
@@ -528,7 +528,8 @@ class WindowsDxcDownloader(
         const val DEFAULT_MAX_DOWNLOAD_BYTES = 64L * 1024L * 1024L
         const val DEFAULT_MAX_EXTRACTED_ENTRY_BYTES = 48L * 1024L * 1024L
         const val MAX_REDIRECTS = 8
-        const val TEMP_ARCHIVE_FILE_NAME = ".dxc-download.zip.tmp"
+        const val TEMP_ARCHIVE_FILE_PREFIX = ".dxc-download-"
+        const val TEMP_ARCHIVE_FILE_SUFFIX = ".zip.tmp"
         const val STAGING_DIR_PREFIX = ".staging-"
         const val DEFAULT_TARGET_SUBDIR = "native/windows-x64"
 

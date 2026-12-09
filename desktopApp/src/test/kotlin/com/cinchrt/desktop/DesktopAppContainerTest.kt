@@ -437,4 +437,51 @@ class DesktopAppContainerTest {
         assertTrue(cancelInvoked)
         assertFalse(container.appScope.isActive)
     }
+
+    @Test
+    fun `viewModelFactory wires gpuAcceleratorSetupController into ModelsViewModel and ChatViewModel`() = runBlocking {
+        val configDir = tempFolder.newFolder("vm-gpu-config")
+        val cacheDir = tempFolder.newFolder("vm-gpu-cache")
+        val fakeState = MutableStateFlow<GpuAcceleratorSetupState>(
+            GpuAcceleratorSetupState.Missing(estimatedDownloadMb = 31),
+        )
+        val fakeController = object : GpuAcceleratorSetupController {
+            override val state: StateFlow<GpuAcceleratorSetupState> = fakeState
+            override fun refreshStatus() = Unit
+            override fun startDownload() = Unit
+            override fun cancelDownload() = Unit
+        }
+
+        val container = DesktopAppContainer.createForTesting(
+            appConfigDir = configDir,
+            cacheDir = cacheDir,
+            inferenceEngine = FakeInferenceEngine(),
+            mainDispatcher = Dispatchers.Unconfined,
+            gpuAcceleratorSetupController = fakeController,
+        )
+
+        try {
+            val modelsViewModel = container.viewModelFactory.createModelsViewModel()
+            val chatViewModel = container.viewModelFactory.createChatViewModel()
+
+            assertEquals(
+                GpuAcceleratorSetupState.Missing(estimatedDownloadMb = 31),
+                modelsViewModel.uiState.value.gpuSetupState,
+            )
+            assertEquals(
+                GpuAcceleratorSetupState.Missing(estimatedDownloadMb = 31),
+                chatViewModel.uiState.value.gpuSetupState,
+            )
+
+            val readyState = GpuAcceleratorSetupState.Ready(
+                directoryPath = File(configDir, "native/windows-x64").absolutePath,
+            )
+            fakeState.value = readyState
+
+            assertEquals(readyState, modelsViewModel.uiState.value.gpuSetupState)
+            assertEquals(readyState, chatViewModel.uiState.value.gpuSetupState)
+        } finally {
+            container.shutdown()
+        }
+    }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -20,6 +21,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.cinchrt.app.runtime.GpuAcceleratorSetupController
+import com.cinchrt.app.runtime.GpuAcceleratorSetupState
+import com.cinchrt.app.ui.models.formatBytes
 import com.cinchrt.desktop.CinchRtDesktopRoot
 import com.cinchrt.desktop.DesktopAppContainer
 import com.cinchrt.desktop.DesktopPlatformUiActions
@@ -34,6 +38,9 @@ import com.cinchrt.shared.model.HardwareBackend
 import com.cinchrt.shared.web.NetworkConnectivityProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -261,5 +268,173 @@ class DesktopAppUiTest {
         runBlocking { container.shutdown() }
         assertNull(fakeEngine.activeBackend)
         assertFalse(container.appScope.isActive)
+    }
+
+    @Test
+    fun desktopRoot_dxcBannerFlow_rendersMissingProgressReadyAndHidesWhenNotApplicable() {
+        val dxcConfigDir = tempFolder.newFolder("dxc-ui-config")
+        val dxcCacheDir = tempFolder.newFolder("dxc-ui-cache")
+        val dxcController = TestGpuAcceleratorSetupController(
+            initialState = GpuAcceleratorSetupState.Missing(estimatedDownloadMb = 31),
+        )
+        val dxcContainer = DesktopAppContainer.createForTesting(
+            appConfigDir = dxcConfigDir,
+            cacheDir = dxcCacheDir,
+            inferenceEngine = fakeEngine,
+            connectivityProvider = NetworkConnectivityProvider { true },
+            mainDispatcher = Dispatchers.Unconfined,
+            gpuAcceleratorSetupController = dxcController,
+        )
+
+        try {
+            val dxcViewModels = dxcContainer.viewModelFactory.createAll()
+            launchDesktopRoot(dxcViewModels)
+            composeRule.waitForIdle()
+
+            // Models tab: Missing -> click download -> Downloading/Cancel -> Ready
+            composeRule.onNodeWithTag("models_expanded_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("gpu_dxc_setup_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("gpu_dxc_download_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("gpu_dxc_download_button").performClick()
+            assertEquals(1, dxcController.startDownloadCalls)
+
+            val bytesDone = 8L * 1024L * 1024L
+            val totalBytes = 32L * 1024L * 1024L
+            dxcController.setState(GpuAcceleratorSetupState.Downloading(bytesDone, totalBytes))
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("gpu_dxc_setup_banner").assertIsDisplayed()
+            composeRule.onNodeWithText(
+                "${formatBytes(bytesDone)} / ${formatBytes(totalBytes)}",
+                substring = true,
+            ).assertIsDisplayed()
+            composeRule.onNodeWithTag("gpu_dxc_cancel_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("gpu_dxc_cancel_button").performClick()
+            assertEquals(1, dxcController.cancelDownloadCalls)
+
+            val readyDir = File(dxcConfigDir, "native/windows-x64").absolutePath
+            dxcController.setState(GpuAcceleratorSetupState.Ready(readyDir))
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Windows GPU Ready").assertIsDisplayed()
+
+            // Navigate to Chat tab: Ready banner is visible on Chat as well
+            composeRule.onNodeWithTag("nav_chat").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_expanded_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("gpu_dxc_setup_banner").assertIsDisplayed()
+            composeRule.onNodeWithText("Windows GPU Ready").assertIsDisplayed()
+
+            // NotApplicable: banner disappears from both Chat and Models
+            dxcController.setState(GpuAcceleratorSetupState.NotApplicable)
+            composeRule.waitForIdle()
+            assertTrue(
+                composeRule.onAllNodesWithTag("gpu_dxc_setup_banner")
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+
+            composeRule.onNodeWithTag("nav_models").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("models_expanded_layout").assertIsDisplayed()
+            assertTrue(
+                composeRule.onAllNodesWithTag("gpu_dxc_setup_banner")
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+        } finally {
+            runBlocking { dxcContainer.shutdown() }
+        }
+    }
+
+    @Test
+    fun desktopRoot_copyPolish_displaysLocalFileImportAndLocalFolderWithoutAndroidTerms() {
+        val importModelFile = File(tempFolder.root, "desktop-copy-polish.litertlm").apply {
+            writeText("fake-desktop-litertlm-model-payload")
+        }
+        val projectDir = tempFolder.newFolder("desktop-copy-project").apply {
+            File(this, "main.kt").writeText("fun main() = Unit")
+        }
+
+        nextOpenFile = importModelFile.absolutePath to importModelFile.name
+        nextDirectory = projectDir.absolutePath to projectDir.name
+
+        launchDesktopRoot(viewModels)
+        composeRule.waitForIdle()
+
+        // Models tab: import local model -> "Local File Import" shown, no "Local SAF Import"
+        composeRule.onNodeWithTag("saf_import_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            container.installedModelsRepository.models.value.isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Local File Import", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("Local SAF Import", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+
+        // Workspace tab: open local folder -> "Local Folder" shown, no "TERMUX_POSIX"
+        composeRule.onNodeWithTag("nav_workspace").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_open_saf_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Local Folder")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithText("Local Folder").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("TERMUX_POSIX", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+    }
+
+    private fun launchDesktopRoot(targetViewModels: DesktopViewModels) {
+        composeRule.setContent {
+            val windowInfo = object : WindowInfo {
+                override val isWindowFocused: Boolean = true
+                override val containerSize: IntSize = IntSize(1280, 840)
+            }
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalWindowInfo provides windowInfo,
+            ) {
+                Box(modifier = Modifier.size(1280.dp, 840.dp)) {
+                    CinchRtDesktopRoot(
+                        viewModels = targetViewModels,
+                        platformUiActions = platformUiActions,
+                    )
+                }
+            }
+        }
+    }
+
+    private class TestGpuAcceleratorSetupController(
+        initialState: GpuAcceleratorSetupState,
+    ) : GpuAcceleratorSetupController {
+        private val _state = MutableStateFlow(initialState)
+        override val state: StateFlow<GpuAcceleratorSetupState> = _state.asStateFlow()
+
+        var startDownloadCalls: Int = 0
+            private set
+        var cancelDownloadCalls: Int = 0
+            private set
+
+        fun setState(newState: GpuAcceleratorSetupState) {
+            _state.value = newState
+        }
+
+        override fun refreshStatus() = Unit
+
+        override fun startDownload() {
+            startDownloadCalls += 1
+        }
+
+        override fun cancelDownload() {
+            cancelDownloadCalls += 1
+        }
     }
 }

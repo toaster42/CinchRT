@@ -109,6 +109,7 @@ class DesktopViewModelFactory(
         installedModelsRepository = container.installedModelsRepository,
         modelDownloadController = container.modelDownloadController,
         modelFileTransfer = container.modelFileTransfer,
+        gpuAcceleratorSetupController = container.gpuAcceleratorSetupController,
     )
 
     fun createChatViewModel(): ChatViewModel = ChatViewModel(
@@ -121,6 +122,7 @@ class DesktopViewModelFactory(
         connectivityProvider = container.connectivityProvider,
         workspacesRepository = container.workspacesRepository,
         activeExternalToolCountFlow = container.dynamicToolRegistryManager.activeExternalToolCount,
+        gpuAcceleratorSetupController = container.gpuAcceleratorSetupController,
     )
 
     fun createBenchmarkViewModel(): BenchmarkViewModel = BenchmarkViewModel(
