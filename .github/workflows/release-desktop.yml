@@ -63,8 +63,12 @@ jobs:
         env:
           EVENT_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.release_tag }}
+          SHORT_SHA: ${{ github.sha }}
         run: |
           TAG="${EVENT_TAG:-$INPUT_TAG}"
+          SAFE_LABEL="${TAG:-${SHORT_SHA:0:7}}"
+          SAFE_LABEL="${SAFE_LABEL//\//-}"
+
           CANDIDATE="${TAG#[vV]}"
           DESKTOP_VERSION="1.0.0"
 
@@ -78,6 +82,7 @@ jobs:
           fi
 
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "artifact_label=${SAFE_LABEL}" >> "$GITHUB_OUTPUT"
           echo "desktop_version=${DESKTOP_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Run shared & desktop test gate
@@ -103,20 +108,24 @@ jobs:
 
       - name: Collect installers, portable bundles, and SHA-256 checksums
         shell: bash
+        env:
+          ARTIFACT_LABEL: ${{ steps.version.outputs.artifact_label }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
           rm -rf dist
           mkdir -p dist
 
           if [ -d "desktopApp/build/compose/binaries/main" ]; then
             while IFS= read -r -d '' pkg_file; do
-              cp "$pkg_file" dist/
+              ext="${pkg_file##*.}"
+              cp "$pkg_file" "dist/cinchrt-${ARTIFACT_LABEL}-${PLATFORM}.${ext}"
             done < <(find desktopApp/build/compose/binaries/main -maxdepth 2 -type f \( -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \) -print0)
           fi
 
           if [ -d "desktopApp/build/distributions" ]; then
             while IFS= read -r -d '' zip_file; do
-              cp "$zip_file" dist/
-            done < <(find desktopApp/build/distributions -maxdepth 1 -type f \( -name '*.zip' -o -name '*.zip.sha256' \) -print0)
+              cp "$zip_file" "dist/cinchrt-${ARTIFACT_LABEL}-${PLATFORM}-portable.zip"
+            done < <(find desktopApp/build/distributions -maxdepth 1 -type f -name '*.zip' -print0)
           fi
 
           sha256_cmd() {
@@ -141,11 +150,8 @@ jobs:
             for f in *.msi *.dmg *.deb *.zip; do
               [ -e "$f" ] || continue
               ARTIFACT_COUNT=$((ARTIFACT_COUNT + 1))
-              if [ -f "${f}.sha256" ]; then
-                verify_sha256_cmd "${f}.sha256"
-              else
-                sha256_cmd "$f" > "${f}.sha256"
-              fi
+              sha256_cmd "$f" > "${f}.sha256"
+              verify_sha256_cmd "${f}.sha256"
             done
             if [ "$ARTIFACT_COUNT" -eq 0 ]; then
               echo "No desktop installer or portable archive artifacts were produced in dist/." >&2
@@ -181,13 +187,15 @@ jobs:
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
+          ARTIFACT_LABEL: ${{ steps.version.outputs.artifact_label }}
           DESKTOP_VERSION: ${{ steps.version.outputs.desktop_version }}
           RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
         run: |
           {
             echo "## CinchRT Desktop Package Summary (${PLATFORM})"
             echo ""
-            echo "- **Version:** \`${DESKTOP_VERSION}\`"
+            echo "- **Artifact Label:** \`${ARTIFACT_LABEL}\`"
+            echo "- **Package Version (jpackage):** \`${DESKTOP_VERSION}\`"
             echo "- **Signing:** Unsigned testing/development distribution"
             if [ -n "$RELEASE_TAG" ]; then
               echo "- **Attached Release Tag:** \`${RELEASE_TAG}\`"
