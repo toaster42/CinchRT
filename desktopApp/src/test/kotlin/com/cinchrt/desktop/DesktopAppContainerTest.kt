@@ -1,9 +1,13 @@
 package com.cinchrt.desktop
 
+import com.cinchrt.app.runtime.GpuAcceleratorSetupController
+import com.cinchrt.app.runtime.GpuAcceleratorSetupState
+import com.cinchrt.app.runtime.NoOpGpuAcceleratorSetupController
 import com.cinchrt.desktop.execution.ProcessBuilderCommandExecutor
 import com.cinchrt.desktop.models.DesktopModelDownloadManager
 import com.cinchrt.desktop.models.DesktopModelFileTransfer
 import com.cinchrt.desktop.runtime.DesktopDeviceMemoryMonitor
+import com.cinchrt.desktop.runtime.DesktopGpuAcceleratorSetupController
 import com.cinchrt.desktop.runtime.DesktopLiteRtLmClient
 import com.cinchrt.desktop.storage.DesktopEncryptedSecretVault
 import com.cinchrt.desktop.tools.DesktopCustomShellExecutor
@@ -36,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
@@ -160,6 +166,7 @@ class DesktopAppContainerTest {
 
         try {
             assertTrue(container.liteRtLmClient is DesktopLiteRtLmClient)
+            assertTrue(container.gpuAcceleratorSetupController is DesktopGpuAcceleratorSetupController)
             assertTrue(container.memoryMonitor is DesktopDeviceMemoryMonitor)
             assertTrue(container.secretVault is DesktopEncryptedSecretVault)
             assertTrue(container.modelDownloadController is DesktopModelDownloadManager)
@@ -223,6 +230,7 @@ class DesktopAppContainerTest {
         )
 
         try {
+            assertEquals(NoOpGpuAcceleratorSetupController, container.gpuAcceleratorSetupController)
             val record = container.workspaceFolderBridge.createFolderRecord(
                 folderRef = workspaceDir.absolutePath,
                 displayName = "Sample Workspace",
@@ -399,5 +407,34 @@ class DesktopAppContainerTest {
         assertTrue(unloadStarted.isCompleted)
         assertFalse(container.appScope.isActive)
         assertTrue("Expected bounded shutdown timeout, took ${elapsedMs}ms", elapsedMs < 3_000L)
+    }
+
+    @Test
+    fun `shutdown cancels custom gpuAcceleratorSetupController before cancelling appScope`() = runBlocking {
+        val configDir = tempFolder.newFolder("gpu-cancel-config")
+        val cacheDir = tempFolder.newFolder("gpu-cancel-cache")
+        var cancelInvoked = false
+        val fakeController = object : GpuAcceleratorSetupController {
+            override val state: StateFlow<GpuAcceleratorSetupState> =
+                MutableStateFlow(GpuAcceleratorSetupState.Downloading(10L, 100L))
+            override fun refreshStatus() = Unit
+            override fun startDownload() = Unit
+            override fun cancelDownload() {
+                cancelInvoked = true
+            }
+        }
+
+        val container = DesktopAppContainer.createForTesting(
+            appConfigDir = configDir,
+            cacheDir = cacheDir,
+            inferenceEngine = FakeInferenceEngine(),
+            mainDispatcher = Dispatchers.Unconfined,
+            gpuAcceleratorSetupController = fakeController,
+        )
+
+        assertEquals(fakeController, container.gpuAcceleratorSetupController)
+        container.shutdown()
+        assertTrue(cancelInvoked)
+        assertFalse(container.appScope.isActive)
     }
 }
