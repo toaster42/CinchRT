@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -175,8 +176,10 @@ class ComposeAppDesktopUiTest {
         composeRule.onNodeWithTag("chat_composer_input").assertIsDisplayed()
 
         // Open ToolsManagementModal from Chat & switch across all 3 tabs
-        composeRule.onNodeWithTag("chat_open_tools_button").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_open_tools_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("tools_modal").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("tools_modal").assertIsDisplayed()
         composeRule.onNodeWithTag("tools_modal_expanded").assertIsDisplayed()
 

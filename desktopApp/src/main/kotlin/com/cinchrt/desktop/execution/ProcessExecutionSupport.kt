@@ -131,9 +131,6 @@ internal object ProcessExecutionSupport {
     ) {
         val normalizedTarget = targetPath.toAbsolutePath().normalize()
         val canonicalRoot = allowedRoot.toPath().toRealPath()
-        require(normalizedTarget.startsWith(canonicalRoot)) {
-            "Target directory escapes allowed workspace root"
-        }
 
         var probe: Path? = normalizedTarget
         while (probe != null && !Files.exists(probe, LinkOption.NOFOLLOW_LINKS)) {
@@ -143,8 +140,18 @@ internal object ProcessExecutionSupport {
         require(!Files.isSymbolicLink(probe)) {
             "Target directory ancestor is a symbolic link"
         }
-        require(probe.toRealPath().startsWith(canonicalRoot)) {
+        val canonicalProbe = probe.toRealPath()
+        require(canonicalProbe.startsWith(canonicalRoot)) {
             "Target directory ancestor escapes allowed workspace root"
+        }
+        val relativeTail = probe.relativize(normalizedTarget)
+        val resolvedTarget = if (relativeTail.toString().isEmpty()) {
+            canonicalProbe
+        } else {
+            canonicalProbe.resolve(relativeTail).normalize()
+        }
+        require(resolvedTarget.startsWith(canonicalRoot)) {
+            "Target directory escapes allowed workspace root"
         }
         if (Files.exists(normalizedTarget, LinkOption.NOFOLLOW_LINKS)) {
             require(!Files.isSymbolicLink(normalizedTarget)) {
