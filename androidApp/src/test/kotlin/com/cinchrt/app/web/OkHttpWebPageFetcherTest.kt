@@ -28,6 +28,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -35,24 +37,42 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.net.Socket
 import java.net.UnknownHostException
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.SocketFactory
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class OkHttpWebPageFetcherTest {
 
     private lateinit var server: MockWebServer
-    private lateinit var tls: TestTlsSupport.TlsMaterial
+    private lateinit var tls: LocalhostTls.TlsMaterial
     private lateinit var tlsClient: OkHttpClient
+
+    private val hopDnsPinStateClass: Class<*> by lazy {
+        Class.forName("com.cinchrt.app.web.OkHttpWebPageFetcher\$HopDnsPinState")
+    }
+
+    private val pinningEventListenerFactoryClass: Class<*> by lazy {
+        Class.forName("com.cinchrt.app.web.OkHttpWebPageFetcher\$PinningEventListenerFactory")
+    }
 
     @Before
     fun setUp() {
-        tls = TestTlsSupport.createLocalhostTls()
+        tls = LocalhostTls.createLocalhostTls()
         server = MockWebServer().apply {
             useHttps(tls.sslContext.socketFactory, false)
             start()
@@ -68,6 +88,89 @@ class OkHttpWebPageFetcherTest {
     }
 
     private fun localhostUrl(path: String): String = "https://localhost:${server.port}$path"
+
+    /**
+     * Bridges `:shared-jvm`'s package-internal test constructor from `:androidApp` unit tests
+     * so full SSRF, DNS-pinning, and redirect regression tests remain active on Android too.
+     */
+    private fun createFetcher(
+        baseClient: OkHttpClient = tlsClient,
+        dns: Dns = Dns.SYSTEM,
+        testLoopbackServerPort: Int? = null,
+        maxRedirects: Int = OkHttpWebPageFetcher.DEFAULT_MAX_REDIRECTS,
+        maxRawBytes: Int = DEFAULT_WEB_MAX_RAW_BYTES,
+    ): OkHttpWebPageFetcher {
+        val ctor = OkHttpWebPageFetcher::class.java.getDeclaredConstructor(
+            OkHttpClient::class.java,
+            Dns::class.java,
+            Integer::class.java,
+            Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType,
+        )
+        ctor.isAccessible = true
+        return ctor.newInstance(
+            baseClient,
+            dns,
+            testLoopbackServerPort?.let { Integer.valueOf(it) },
+            maxRedirects,
+            maxRawBytes,
+        )
+    }
+
+    private fun hopDnsPinStateForHost(
+        host: String,
+        allowTestLoopbackHost: Boolean,
+    ): Result<Any> {
+        val companion = hopDnsPinStateClass.getField("Companion").get(null)
+        val method = companion.javaClass.methods.first {
+            it.name == "forHost" || it.name.startsWith("forHost-")
+        }
+        val raw = method.invoke(companion, host, allowTestLoopbackHost)
+        return if (raw != null && hopDnsPinStateClass.isInstance(raw)) {
+            Result.success(raw)
+        } else {
+            val ex = if (raw != null && raw.javaClass.name == "kotlin.Result\$Failure") {
+                raw.javaClass.getField("exception").get(raw) as? Throwable
+            } else {
+                null
+            } ?: IllegalStateException("HopDnsPinState.forHost failed")
+            Result.failure(ex)
+        }
+    }
+
+    private fun createPinningEventListenerFactory(
+        delegateFactory: EventListener.Factory,
+        allowTestLoopbackHost: Boolean,
+    ): EventListener.Factory {
+        val ctor = pinningEventListenerFactoryClass.getDeclaredConstructor(
+            EventListener.Factory::class.java,
+            Boolean::class.javaPrimitiveType,
+        )
+        ctor.isAccessible = true
+        return ctor.newInstance(delegateFactory, allowTestLoopbackHost) as EventListener.Factory
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun Request.Builder.tagPinState(pinState: Any): Request.Builder =
+        tag(hopDnsPinStateClass as Class<Any>, pinState)
+
+    @Test
+    fun `public constructors enforce SSRF blocking for localhost and private targets`() = runTest {
+        val defaultFetcher = OkHttpWebPageFetcher()
+        val clientFetcher = OkHttpWebPageFetcher(tlsClient)
+        val blockedTargets = listOf(
+            localhostUrl("/public-ctor"),
+            "https://127.0.0.1:${server.port}/public-ctor",
+            "http://example.com/public-ctor",
+            "https://169.254.169.254/latest/meta-data/",
+        )
+        for (fetcher in listOf(defaultFetcher, clientFetcher)) {
+            for (url in blockedTargets) {
+                assertTrue("Expected failure for $url", fetcher.fetch(url, maxChars = 1000).isFailure)
+            }
+        }
+        assertEquals(0, server.requestCount)
+    }
 
     @Test
     fun `fetch retrieves HTTPS HTML strips scripts and enforces maxChars truncation`() = runTest {
@@ -93,7 +196,7 @@ class OkHttpWebPageFetcherTest {
                 ),
         )
 
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
         )
@@ -113,7 +216,7 @@ class OkHttpWebPageFetcherTest {
 
     @Test
     fun `fetch rejects http credentialed loopback RFC1918 and link-local URLs before connecting`() = runTest {
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
         )
@@ -167,7 +270,7 @@ class OkHttpWebPageFetcherTest {
                 override fun lookup(hostname: String): List<InetAddress> =
                     listOf(InetAddress.getByAddress(hostname, rawIp))
             }
-            val fetcher = OkHttpWebPageFetcher(
+            val fetcher = createFetcher(
                 baseClient = tlsClient,
                 dns = evilDns,
                 testLoopbackServerPort = null,
@@ -181,7 +284,7 @@ class OkHttpWebPageFetcherTest {
 
     @Test
     fun `fetch blocks 302 redirects to loopback and metadata SSRF targets`() = runTest {
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
         )
@@ -206,7 +309,7 @@ class OkHttpWebPageFetcherTest {
 
     @Test
     fun `fetch follows valid HTTPS redirect up to maxRedirects and rejects excessive redirect chains`() = runTest {
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
             maxRedirects = 3,
@@ -259,7 +362,7 @@ class OkHttpWebPageFetcherTest {
                 .setBody("A".repeat(2048)),
         )
 
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
             maxRawBytes = 256,
@@ -286,7 +389,7 @@ class OkHttpWebPageFetcherTest {
             )
             .build()
 
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = instrumentedClient,
             testLoopbackServerPort = server.port,
         )
@@ -315,7 +418,7 @@ class OkHttpWebPageFetcherTest {
             assertTrue("Expected literal URL rejection for $blocked", result.isFailure)
         }
         assertTrue(
-            OkHttpWebPageFetcher.HopDnsPinState.forHost("::ffff:8.8.8.8", allowTestLoopbackHost = false).isFailure,
+            hopDnsPinStateForHost("::ffff:8.8.8.8", allowTestLoopbackHost = false).isFailure,
         )
         assertEquals(0, connectAttempts.get())
         assertEquals(0, server.requestCount)
@@ -362,7 +465,7 @@ class OkHttpWebPageFetcherTest {
                 override fun lookup(hostname: String): List<InetAddress> =
                     listOf(InetAddress.getByAddress(hostname, rawIp))
             }
-            val fetcher = OkHttpWebPageFetcher(
+            val fetcher = createFetcher(
                 baseClient = instrumentedClient,
                 dns = evilDns,
                 testLoopbackServerPort = null,
@@ -395,7 +498,7 @@ class OkHttpWebPageFetcherTest {
                 InetAddress.getByAddress(hostname, byteArrayOf(127, 0, 0, 1)),
             )
         }
-        val prodFetcher1 = OkHttpWebPageFetcher(
+        val prodFetcher1 = createFetcher(
             baseClient = instrumentedClient,
             dns = mixedPublicAndLoopback,
             testLoopbackServerPort = null,
@@ -409,7 +512,7 @@ class OkHttpWebPageFetcherTest {
                 InetAddress.getByAddress(hostname, ipv6(0x2001, 0x0DB8, 0, 0, 0, 0, 0, 1)),
             )
         }
-        val prodFetcher2 = OkHttpWebPageFetcher(
+        val prodFetcher2 = createFetcher(
             baseClient = instrumentedClient,
             dns = mixedPublicAndDocIpv6,
             testLoopbackServerPort = null,
@@ -423,7 +526,7 @@ class OkHttpWebPageFetcherTest {
                 InetAddress.getByAddress(hostname, byteArrayOf(10, 0, 0, 1)),
             )
         }
-        val testFetcher = OkHttpWebPageFetcher(
+        val testFetcher = createFetcher(
             baseClient = instrumentedClient,
             dns = mixedLoopbackAndPrivate,
             testLoopbackServerPort = server.port,
@@ -434,7 +537,7 @@ class OkHttpWebPageFetcherTest {
         val emptyDns = object : Dns {
             override fun lookup(hostname: String): List<InetAddress> = emptyList()
         }
-        val emptyFetcher = OkHttpWebPageFetcher(
+        val emptyFetcher = createFetcher(
             baseClient = instrumentedClient,
             dns = emptyDns,
             testLoopbackServerPort = server.port,
@@ -490,7 +593,7 @@ class OkHttpWebPageFetcherTest {
                 listOf(InetAddress.getByAddress(hostname, rebindTarget.get()))
         }
 
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = instrumentedClient,
             dns = dynamicDns,
             testLoopbackServerPort = server.port,
@@ -558,7 +661,7 @@ class OkHttpWebPageFetcherTest {
             }
         }
 
-        val benignFetcher = OkHttpWebPageFetcher(
+        val benignFetcher = createFetcher(
             baseClient = benignClient,
             dns = benignDns,
             testLoopbackServerPort = server.port,
@@ -607,7 +710,7 @@ class OkHttpWebPageFetcherTest {
             }
         }
 
-        val rebindFetcher = OkHttpWebPageFetcher(
+        val rebindFetcher = createFetcher(
             baseClient = rebindClient,
             dns = rebindingDns,
             testLoopbackServerPort = server.port,
@@ -639,7 +742,7 @@ class OkHttpWebPageFetcherTest {
                 listOf(InetAddress.getByAddress(hostname, loopbackBytes))
         }
 
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = instrumentedClient,
             dns = loopbackDns,
             testLoopbackServerPort = server.port,
@@ -695,7 +798,7 @@ class OkHttpWebPageFetcherTest {
             }
         }
 
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = instrumentedClient,
             dns = trackingDns,
             testLoopbackServerPort = server.port,
@@ -768,7 +871,7 @@ class OkHttpWebPageFetcherTest {
     @Test
     fun `PinningEventListenerFactory blocks unpinned mismatched-IP and non-direct proxy socket connects`() {
         val delegateConnectCalls = AtomicInteger(0)
-        val factory = OkHttpWebPageFetcher.PinningEventListenerFactory(
+        val factory = createPinningEventListenerFactory(
             delegateFactory = object : EventListener.Factory {
                 override fun create(call: Call): EventListener = object : EventListener() {
                     override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) {
@@ -783,11 +886,11 @@ class OkHttpWebPageFetcherTest {
         val otherPublicIp = InetAddress.getByAddress("example.com", byteArrayOf(1, 1, 1, 1))
         val privateIp = InetAddress.getByAddress("example.com", byteArrayOf(10, 0, 0, 1))
 
-        val pinState = OkHttpWebPageFetcher.HopDnsPinState.forHost("example.com", allowTestLoopbackHost = false)
+        val pinState = hopDnsPinStateForHost("example.com", allowTestLoopbackHost = false)
             .getOrThrow()
         val request = Request.Builder()
             .url("https://example.com/test")
-            .tag(OkHttpWebPageFetcher.HopDnsPinState::class.java, pinState)
+            .tagPinState(pinState)
             .build()
         val call = tlsClient.newCall(request)
         val listener = factory.create(call)
@@ -841,7 +944,7 @@ class OkHttpWebPageFetcherTest {
     @Test
     fun `PinningEventListenerFactory rejects unpinned mismatched-IP and non-direct connectionAcquired and cancels call`() {
         val delegateAcquiredCalls = AtomicInteger(0)
-        val factory = OkHttpWebPageFetcher.PinningEventListenerFactory(
+        val factory = createPinningEventListenerFactory(
             delegateFactory = object : EventListener.Factory {
                 override fun create(call: Call): EventListener = object : EventListener() {
                     override fun connectionAcquired(call: Call, connection: Connection) {
@@ -881,12 +984,12 @@ class OkHttpWebPageFetcherTest {
         }
 
         // 1. Unpinned connectionAcquired must cancel call and reject before delegating.
-        val unpinnedPinState = OkHttpWebPageFetcher.HopDnsPinState.forHost("example.com", allowTestLoopbackHost = false)
+        val unpinnedPinState = hopDnsPinStateForHost("example.com", allowTestLoopbackHost = false)
             .getOrThrow()
         val unpinnedCall = tlsClient.newCall(
             Request.Builder()
                 .url("https://example.com/unpinned")
-                .tag(OkHttpWebPageFetcher.HopDnsPinState::class.java, unpinnedPinState)
+                .tagPinState(unpinnedPinState)
                 .build(),
         )
         val unpinnedListener = factory.create(unpinnedCall)
@@ -906,12 +1009,12 @@ class OkHttpWebPageFetcherTest {
             publicIp to Proxy(Proxy.Type.HTTP, InetSocketAddress(publicIp, 8080)),
         )
         for ((ip, proxy) in cases) {
-            val pinState = OkHttpWebPageFetcher.HopDnsPinState.forHost("example.com", allowTestLoopbackHost = false)
+            val pinState = hopDnsPinStateForHost("example.com", allowTestLoopbackHost = false)
                 .getOrThrow()
             val call = tlsClient.newCall(
                 Request.Builder()
                     .url("https://example.com/mismatch")
-                    .tag(OkHttpWebPageFetcher.HopDnsPinState::class.java, pinState)
+                    .tagPinState(pinState)
                     .build(),
             )
             val listener = factory.create(call)
@@ -929,12 +1032,12 @@ class OkHttpWebPageFetcherTest {
         assertEquals(0, delegateAcquiredCalls.get())
 
         // 3. Matching pinned 8.8.8.8 over Proxy.NO_PROXY succeeds without cancelling and delegates.
-        val okPinState = OkHttpWebPageFetcher.HopDnsPinState.forHost("example.com", allowTestLoopbackHost = false)
+        val okPinState = hopDnsPinStateForHost("example.com", allowTestLoopbackHost = false)
             .getOrThrow()
         val okCall = tlsClient.newCall(
             Request.Builder()
                 .url("https://example.com/ok")
-                .tag(OkHttpWebPageFetcher.HopDnsPinState::class.java, okPinState)
+                .tagPinState(okPinState)
                 .build(),
         )
         val okListener = factory.create(okCall)
@@ -997,7 +1100,7 @@ class OkHttpWebPageFetcherTest {
                 listOf(InetAddress.getByAddress(hostname, rebindTarget.get()))
         }
 
-        val fetcher = OkHttpWebPageFetcher(
+        val fetcher = createFetcher(
             baseClient = h2CapableClient,
             dns = dynamicDns,
             testLoopbackServerPort = server.port,
@@ -1008,7 +1111,10 @@ class OkHttpWebPageFetcherTest {
         }
         try {
             withContext(Dispatchers.IO) {
-                assertTrue("Timed out waiting for /slow to hold active connection", call1InFlight.await(5, TimeUnit.SECONDS))
+                assertTrue(
+                    "Timed out waiting for /slow to hold active connection",
+                    call1InFlight.await(5, TimeUnit.SECONDS),
+                )
             }
 
             // While /slow holds an active connection, DNS flips to 10.0.0.1 -> /rebind must fail without touching server.
@@ -1051,5 +1157,106 @@ class OkHttpWebPageFetcherTest {
             bytes[i * 2 + 1] = (groups[i] and 0xFF).toByte()
         }
         return bytes
+    }
+
+    private object LocalhostTls {
+        data class TlsMaterial(
+            val sslContext: SSLContext,
+            val trustManager: X509TrustManager,
+        )
+
+        fun createLocalhostTls(): TlsMaterial {
+            val keyPairGen = KeyPairGenerator.getInstance("RSA")
+            keyPairGen.initialize(2048, SecureRandom())
+            val keyPair = keyPairGen.generateKeyPair()
+
+            val sigAlgId = derSequence(
+                byteArrayOf(
+                    0x06, 0x09, 0x2A, 0x86.toByte(), 0x48, 0x86.toByte(), 0xF7.toByte(), 0x0D, 0x01, 0x01, 0x0B,
+                    0x05, 0x00,
+                ),
+            )
+            val commonNameAttr = derSequence(
+                byteArrayOf(0x06, 0x03, 0x55, 0x04, 0x03) +
+                    derTag(0x0C, "localhost".toByteArray(Charsets.US_ASCII)),
+            )
+            val name = derSequence(derTag(0x31, commonNameAttr))
+            val validity = derSequence(
+                derTag(0x17, "240101000000Z".toByteArray(Charsets.US_ASCII)) +
+                    derTag(0x17, "490101000000Z".toByteArray(Charsets.US_ASCII)),
+            )
+            val sanGeneralNames = derSequence(
+                derTag(0x82, "localhost".toByteArray(Charsets.US_ASCII)) +
+                    derTag(0x87, byteArrayOf(127, 0, 0, 1)),
+            )
+            val sanExtension = derSequence(
+                byteArrayOf(0x06, 0x03, 0x55, 0x1D, 0x11) +
+                    derTag(0x04, sanGeneralNames),
+            )
+            val extensions = derTag(0xA3, derSequence(sanExtension))
+            val tbsCertificate = derSequence(
+                byteArrayOf(0xA0.toByte(), 0x03, 0x02, 0x01, 0x02) +
+                    byteArrayOf(0x02, 0x01, 0x01) +
+                    sigAlgId +
+                    name +
+                    validity +
+                    name +
+                    keyPair.public.encoded +
+                    extensions,
+            )
+            val signature = Signature.getInstance("SHA256withRSA").apply {
+                initSign(keyPair.private)
+                update(tbsCertificate)
+            }.sign()
+            val certDer = derSequence(tbsCertificate + sigAlgId + derTag(0x03, byteArrayOf(0x00) + signature))
+            val cert = CertificateFactory.getInstance("X.509")
+                .generateCertificate(ByteArrayInputStream(certDer)) as X509Certificate
+
+            val password = charArrayOf()
+            val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setKeyEntry("server", keyPair.private, password, arrayOf(cert))
+                setCertificateEntry("ca", cert)
+            }
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                init(keyStore, password)
+            }
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(keyStore)
+            }
+            val trustManager = tmf.trustManagers.filterIsInstance<X509TrustManager>().first()
+            val sslContext = SSLContext.getInstance("TLS").apply {
+                init(kmf.keyManagers, arrayOf(trustManager), SecureRandom())
+            }
+            return TlsMaterial(sslContext = sslContext, trustManager = trustManager)
+        }
+
+        private fun derSequence(content: ByteArray): ByteArray = derTag(0x30, content)
+
+        private fun derTag(tag: Int, content: ByteArray): ByteArray {
+            val out = ByteArrayOutputStream(content.size + 6)
+            out.write(tag)
+            val len = content.size
+            when {
+                len < 128 -> out.write(len)
+                len <= 0xFF -> {
+                    out.write(0x81)
+                    out.write(len)
+                }
+                len <= 0xFFFF -> {
+                    out.write(0x82)
+                    out.write((len ushr 8) and 0xFF)
+                    out.write(len and 0xFF)
+                }
+                else -> {
+                    out.write(0x83)
+                    out.write((len ushr 16) and 0xFF)
+                    out.write((len ushr 8) and 0xFF)
+                    out.write(len and 0xFF)
+                }
+            }
+            out.write(content)
+            return out.toByteArray()
+        }
     }
 }

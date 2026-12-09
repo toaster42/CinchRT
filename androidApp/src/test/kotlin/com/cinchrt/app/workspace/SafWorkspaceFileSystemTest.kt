@@ -142,7 +142,7 @@ class SafWorkspaceFileSystemTest {
             override suspend fun execute(request: CommandRequest): CommandExecutionResult =
                 CommandExecutionResult(exitCode = 0, stdout = "", stderr = "")
         }
-        val resolver = WorkspaceFileSystemResolver(rootProvider, dummyExecutor)
+        val resolver = AndroidWorkspaceFileSystemResolver(rootProvider, dummyExecutor)
 
         val safRecord = WorkspaceRecord(
             id = "1",

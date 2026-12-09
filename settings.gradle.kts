@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "CinchRT"
-include(":shared", ":androidApp")
+include(":shared", ":jvm-services", ":composeApp", ":androidApp", ":desktopApp")

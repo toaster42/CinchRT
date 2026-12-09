@@ -356,7 +356,7 @@ class WorkspaceScreenUiTest {
                     container.viewModelFactory,
                 )[WorkspaceViewModel::class.java]
                 viewModelRef = vm
-                vm.openSafFolder(Uri.parse(treeUri), "DemoRepo")
+                vm.openSafFolder(treeUri, "DemoRepo")
             }
 
             composeRule.waitUntil(timeoutMillis = 5_000L) {

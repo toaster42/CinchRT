@@ -17,9 +17,12 @@ import com.cinchrt.app.AppContainer
 import com.cinchrt.app.AppContainerHolder
 import com.cinchrt.app.MainActivity
 import com.cinchrt.app.models.AesGcmKeyProvider
+import com.cinchrt.app.models.AndroidModelFileTransfer
+import com.cinchrt.app.models.AndroidSafOutputStreamSink
 import com.cinchrt.app.models.HfTokenStore
 import com.cinchrt.app.models.KeystoreHfTokenStore
 import com.cinchrt.app.models.ModelDownloadManager
+import com.cinchrt.app.models.SafModelExporter
 import com.cinchrt.app.models.SafModelImporter
 import com.cinchrt.app.models.SafSourceMetadata
 import com.cinchrt.app.models.SafStreamSource
@@ -273,14 +276,18 @@ class ModelsViewModelTest {
             streamSource = EmptySafSource(),
             installedModelsRepository = repo,
         )
+        val safExporter = SafModelExporter(
+            modelsDir = modelsDir,
+            outputStreamSink = AndroidSafOutputStreamSink(context),
+        )
         return ModelsViewModel(
             catalogEntries = CatalogLoader.loadDefault(),
             ramClassifier = RamCompatibilityClassifier,
             memoryMonitor = FixedMemoryMonitor(totalRamMb = 12_288L, availableRamMb = 6_400L),
             hfTokenStore = store,
             installedModelsRepository = repo,
-            modelDownloadManager = downloadManager,
-            safModelImporter = safImporter,
+            modelDownloadController = downloadManager,
+            modelFileTransfer = AndroidModelFileTransfer(safImporter, safExporter),
         )
     }
 

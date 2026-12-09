@@ -1,4 +1,4 @@
-package com.cinchrt.app.tools
+﻿package com.cinchrt.app.tools
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -106,7 +106,7 @@ class CustomToolExecutorsTest {
 
     @Test
     fun `webhook executes HTTPS GET POST PUT and DELETE with headers and JSON body`() = runTest {
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
@@ -171,7 +171,7 @@ class CustomToolExecutorsTest {
                 .setBody("""{"error":"Unauthorized token $secret in Authorization: Bearer $secret"}"""),
         )
 
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
@@ -214,7 +214,7 @@ class CustomToolExecutorsTest {
             override fun maskedSecret(secretId: String): String = "••••"
             override fun redactSecrets(text: String): String = text
         }
-        val fakeExecutor = OkHttpCustomWebhookExecutor(
+        val fakeExecutor = newWebhookExecutor(
             secretStore = fakeStore,
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
@@ -232,7 +232,7 @@ class CustomToolExecutorsTest {
                 .setHeader("Location", localhostUrl("/redirected")),
         )
 
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
@@ -261,7 +261,7 @@ class CustomToolExecutorsTest {
 
     @Test
     fun `webhook caps raw body at 512 KB and truncates safely to maxResponseChars`() = runTest {
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
@@ -309,7 +309,7 @@ class CustomToolExecutorsTest {
             override fun lookup(hostname: String): List<InetAddress> =
                 listOf(InetAddress.getByAddress(hostname, byteArrayOf(10, 0, 0, 5)))
         }
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = tlsClient,
             dns = evilDns,
@@ -345,7 +345,7 @@ class CustomToolExecutorsTest {
 
     @Test
     fun `webhook adapter returns OFFLINE without network call when offline`() = runTest {
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
@@ -380,7 +380,7 @@ class CustomToolExecutorsTest {
             }
         }
 
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = tlsClient,
             testLoopbackServerPort = server.port,
@@ -460,7 +460,7 @@ class CustomToolExecutorsTest {
             )
             .build()
 
-        val executor = OkHttpCustomWebhookExecutor(
+        val executor = newWebhookExecutor(
             secretStore = secretStore,
             baseClient = instrumentedTlsClient,
             testLoopbackServerPort = server.port,
@@ -691,6 +691,30 @@ class CustomToolExecutorsTest {
         override fun deleteKey(alias: String) {
             keys.remove(alias)
         }
+    }
+
+    private fun newWebhookExecutor(
+        secretStore: ToolSecretStore,
+        baseClient: OkHttpClient,
+        dns: Dns = Dns.SYSTEM,
+        testLoopbackServerPort: Int? = null,
+        maxRawBytes: Int = com.cinchrt.app.web.DEFAULT_WEB_MAX_RAW_BYTES,
+    ): OkHttpCustomWebhookExecutor {
+        val ctor = OkHttpCustomWebhookExecutor::class.java.getDeclaredConstructor(
+            ToolSecretStore::class.java,
+            OkHttpClient::class.java,
+            Dns::class.java,
+            Integer::class.java,
+            Int::class.javaPrimitiveType,
+        )
+        ctor.isAccessible = true
+        return ctor.newInstance(
+            secretStore,
+            baseClient,
+            dns,
+            testLoopbackServerPort,
+            maxRawBytes,
+        )
     }
 
     private companion object {

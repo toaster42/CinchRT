@@ -124,6 +124,42 @@ class WorkspacesRepositoryTest {
         assertNull(repo.activeWorkspace.value)
     }
 
+    @Test
+    fun `normalizes duplicate workspace ids and stale activeWorkspaceId on load`() {
+        val persistedFile = File(filesDir, WorkspacesRepository.FILE_NAME)
+        persistedFile.writeText(
+            """
+            {
+              "activeWorkspaceId": "missing-id",
+              "workspaces": [
+                {
+                  "id": "ws-1",
+                  "displayName": "First",
+                  "backing": "TERMUX_POSIX",
+                  "termuxPath": "/data/data/com.termux/files/home/cinchrt-workspaces/ws-1",
+                  "createdAtUtc": "2026-11-26T12:00:00Z",
+                  "lastOpenedAtUtc": "2026-11-26T12:00:00Z"
+                },
+                {
+                  "id": "ws-1",
+                  "displayName": "Duplicate",
+                  "backing": "TERMUX_POSIX",
+                  "termuxPath": "/data/data/com.termux/files/home/cinchrt-workspaces/ws-1-dup",
+                  "createdAtUtc": "2026-11-26T12:05:00Z",
+                  "lastOpenedAtUtc": "2026-11-26T12:05:00Z"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val repo = WorkspacesRepository(filesDir)
+        assertEquals(1, repo.workspaces.value.size)
+        assertEquals("First", repo.workspaces.value.single().displayName)
+        assertEquals("ws-1", repo.activeWorkspaceId.value)
+        assertEquals("ws-1", repo.activeWorkspace.value?.id)
+    }
+
     private fun sampleWorkspace(id: String, name: String) = WorkspaceRecord(
         id = id,
         displayName = name,

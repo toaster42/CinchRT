@@ -20,15 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
 
-data class ModelStorageUsage(
-    val installedBytes: Long,
-    val partialBytes: Long,
-    val availableBytes: Long,
-) {
-    val totalUsedBytes: Long
-        get() = installedBytes + partialBytes
-}
-
 /**
  * Coordinates WorkManager background model downloads, pause/resume/cancel lifecycle,
  * live [DownloadProgress] state observation, model deletion, partial cleanup, and disk accounting.
@@ -40,7 +31,7 @@ class ModelDownloadManager(
     val modelsDir: File = File(context.applicationContext.filesDir, ModelDownloadWorker.MODELS_DIR_NAME),
     private val workManager: WorkManager = WorkManager.getInstance(context.applicationContext),
     private val hfAuthClient: HfAuthClient = HfAuthClient(hfTokenStore),
-) {
+) : ModelDownloadController {
     val downloadEngine: ResumableDownloadEngine = ResumableDownloadEngine(
         modelsDir = modelsDir,
         hfAuthClient = hfAuthClient,
@@ -48,16 +39,16 @@ class ModelDownloadManager(
     )
 
     private val _downloadStates = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
-    val downloadStates: StateFlow<Map<String, DownloadProgress>> = _downloadStates.asStateFlow()
+    override val downloadStates: StateFlow<Map<String, DownloadProgress>> = _downloadStates.asStateFlow()
 
-    val installedModels: StateFlow<List<InstalledModelRecord>> = installedModelsRepository.models
+    override val installedModels: StateFlow<List<InstalledModelRecord>> = installedModelsRepository.models
 
     init {
         modelsDir.mkdirs()
         ModelDownloadRuntimeRegistry.activeManager = this
     }
 
-    fun enqueueDownload(entry: ModelCatalogEntry) {
+    override fun enqueueDownload(entry: ModelCatalogEntry) {
         val sanitizedId = ModelPathSanitizer.sanitizeIdentifier(entry.id)
         ModelDownloadRuntimeRegistry.clearFlags(entry.id)
 
@@ -97,7 +88,7 @@ class ModelDownloadManager(
         )
     }
 
-    fun pauseDownload(modelId: String) {
+    override fun pauseDownload(modelId: String) {
         val sanitizedId = ModelPathSanitizer.sanitizeIdentifier(modelId)
         ModelDownloadRuntimeRegistry.markPaused(modelId)
         workManager.cancelUniqueWork(uniqueWorkName(sanitizedId))
@@ -118,11 +109,11 @@ class ModelDownloadManager(
         )
     }
 
-    fun resumeDownload(entry: ModelCatalogEntry) {
+    override fun resumeDownload(entry: ModelCatalogEntry) {
         enqueueDownload(entry)
     }
 
-    fun cancelDownload(modelId: String) {
+    override fun cancelDownload(modelId: String) {
         val sanitizedId = ModelPathSanitizer.sanitizeIdentifier(modelId)
         ModelDownloadRuntimeRegistry.markCancelled(modelId)
         workManager.cancelUniqueWork(uniqueWorkName(sanitizedId))
@@ -135,7 +126,7 @@ class ModelDownloadManager(
         _downloadStates.update { current -> current - modelId }
     }
 
-    suspend fun deleteInstalledModel(modelId: String): Boolean {
+    override suspend fun deleteInstalledModel(modelId: String): Boolean {
         val removed = installedModelsRepository.remove(modelId) ?: return false
         val target = File(removed.filePath)
         runCatching {
@@ -150,7 +141,7 @@ class ModelDownloadManager(
         return true
     }
 
-    fun cleanupPartialDownloads(): Int {
+    override fun cleanupPartialDownloads(): Int {
         val tmpDir = File(modelsDir, ResumableDownloadEngine.TMP_DIR_NAME)
         if (!tmpDir.exists()) return 0
 
@@ -175,7 +166,7 @@ class ModelDownloadManager(
         return deletedCount
     }
 
-    fun calculateDiskUsage(): ModelStorageUsage {
+    override fun calculateDiskUsage(): ModelStorageUsage {
         modelsDir.mkdirs()
         val installedBytes = modelsDir.listFiles()
             ?.filter { it.isFile && it.name.endsWith(ModelPathSanitizer.MODEL_FILE_EXTENSION) }
