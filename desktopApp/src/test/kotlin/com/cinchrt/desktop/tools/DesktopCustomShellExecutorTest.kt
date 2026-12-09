@@ -236,8 +236,8 @@ class DesktopCustomShellExecutorTest {
                     workspaceDirProvider = { workspaceDir.absolutePath },
                 )
                 val backend = CustomToolBackend.TermuxShell(
-                    executable = ChildProcessHarness.javaExecutablePath(),
-                    argsTemplate = listOf("-version"),
+                    executable = "echo",
+                    argsTemplate = listOf("ok"),
                     workingDir = "escape-link",
                 )
                 val tool = CustomToolDefinition(id = "escape-tool", name = "Escape Tool", backend = backend)
