@@ -1,0 +1,54 @@
+{
+  "runId": "RUN-20261220-001",
+  "specPath": "factory/specs/SPEC-010-chat-tab-redesign.md",
+  "techSpecPath": "factory/specs/SPEC-010-chat-tab-redesign-tech-spec.md",
+  "targetProject": ".",
+  "executionMode": "serial",
+  "stack_profile": {
+    "languages": ["kotlin", "android", "java"],
+    "packageManager": "gradle",
+    "verifyCommand": ":shared:jvmTest --rerun :jvm-services:test --rerun :composeApp:desktopTest --rerun :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun :androidApp:lintDebug :androidApp:assembleDebug"
+  },
+  "waves": [
+    {
+      "wave": 1,
+      "tasks": [
+        {
+          "id": "T-01",
+          "title": "Chat shell top-bar toggle and redesigned ChatScreen components",
+          "owned_paths": [
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/navigation/CinchRtApp.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/chat/ChatScreen.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/chat/ChatToolbarAndComposer.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/chat/ChatRuntimeInspector.kt"
+          ],
+          "depends_on": []
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "tasks": [
+        {
+          "id": "T-02",
+          "title": "Update Android Robolectric UI tests and add Chat redesign regressions",
+          "owned_paths": [
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/AdaptiveAppNavigationTest.kt",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/chat/AgenticChatFlowUiTest.kt"
+          ],
+          "depends_on": ["T-01"]
+        },
+        {
+          "id": "T-03",
+          "title": "Update Compose Desktop and DesktopApp UI tests for Chat redesign",
+          "owned_paths": [
+            "composeApp/src/desktopTest/kotlin/com/cinchrt/app/ui/ComposeAppDesktopUiTest.kt",
+            "desktopApp/src/test/kotlin/com/cinchrt/desktop/ui/DesktopAppUiTest.kt"
+          ],
+          "depends_on": ["T-01"]
+        }
+      ]
+    }
+  ]
+}

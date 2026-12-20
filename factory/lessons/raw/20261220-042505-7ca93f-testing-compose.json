@@ -1,0 +1,22 @@
+{
+  "id": "L-20261220-7ca93f",
+  "agent_role": "factory_builder",
+  "scope": "project",
+  "category": "testing",
+  "severity": "medium",
+  "outcome": "verified_fix",
+  "symptom": "ChatMarkdownAndCopyUiTest offScreenStreamingBelowIndicatorAppearsWhenOutputOverflowsAndScrollsToBottomOnClick failed with indicator still visible after 800ms/1600ms",
+  "root_cause": "Taller redesigned viewport delayed overflow until token ~13 (1126 chars) and animateScrollToItem/animateScrollBy ran ~50 frames taking >250ms wall-clock while FakeInferenceEngine emitted new tokens on DefaultExecutor",
+  "recommendation": "Use scrollToItem + scrollBy inside scrollListToBottom for jump-to-bottom floating pills during live streaming so scrolling completes in 1 frame instead of chasing incoming tokens",
+  "tags": [
+    "compose",
+    "lazy-column",
+    "streaming",
+    "robolectric"
+  ],
+  "created_at": "2026-12-20T04:25:05Z",
+  "verified_pattern": "listState.scrollToItem(lastIndex); listState.scrollBy(delta)",
+  "evidence_ref": "androidApp:testDebugUnitTest 276/276 passing (BUILD SUCCESSFUL)",
+  "project": ".",
+  "run_id": "RUN-20261220-001"
+}

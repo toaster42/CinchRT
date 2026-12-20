@@ -167,15 +167,41 @@ class ComposeAppDesktopUiTest {
         composeRule.onNodeWithText("Device & Model Storage").assertIsDisplayed()
         composeRule.onNodeWithText("Curated Coding Catalog").assertIsDisplayed()
 
-        // Switch to Chat
+        // Switch to Chat: global top bar hidden, slim toolbar shown, inspector collapsed by default
         composeRule.onNodeWithTag("nav_chat").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_expanded_layout").assertIsDisplayed()
-        composeRule.onNodeWithText("Runtime & Sampling Config").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_slim_toolbar").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_telemetry_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_composer_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_model_pill").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithTag("chat_runtime_inspector")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Chat")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
 
-        // Open ToolsManagementModal from Chat & switch across all 3 tabs
+        // Open inspector via composer model pill, verify Workspace stays visible, toggle closed via pill, then reopen
+        composeRule.onNodeWithTag("chat_model_pill").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_runtime_inspector").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_workspace_badge").assertIsDisplayed()
+        composeRule.onNodeWithText("Runtime Config").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_model_pill").performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onAllNodesWithTag("chat_runtime_inspector")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_runtime_inspector").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_open_tools_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag("tools_modal").fetchSemanticsNodes().isNotEmpty()
@@ -246,7 +272,11 @@ class ComposeAppDesktopUiTest {
         composeRule.onNodeWithTag("nav_chat").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_compact_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_slim_toolbar").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_telemetry_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_model_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_composer_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_send_button").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_benchmark").performClick()
         composeRule.waitForIdle()

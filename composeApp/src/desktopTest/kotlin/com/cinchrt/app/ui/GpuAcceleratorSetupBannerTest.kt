@@ -155,7 +155,7 @@ class GpuAcceleratorSetupBannerTest {
                 )
             }
         }
-        verifyAllBannerStates()
+        verifyAllBannerStates(expectReadyBannerVisible = false)
 
         // Compact layout
         gpuController.setState(GpuAcceleratorSetupState.NotApplicable)
@@ -167,7 +167,7 @@ class GpuAcceleratorSetupBannerTest {
                 )
             }
         }
-        verifyAllBannerStates()
+        verifyAllBannerStates(expectReadyBannerVisible = false)
     }
 
     @Test
@@ -294,7 +294,7 @@ class GpuAcceleratorSetupBannerTest {
         composeRule.onNodeWithText("local folder workspaces", substring = true).assertIsDisplayed()
     }
 
-    private fun verifyAllBannerStates() {
+    private fun verifyAllBannerStates(expectReadyBannerVisible: Boolean = true) {
         val startCountBefore = gpuController.startDownloadCalls
         val cancelCountBefore = gpuController.cancelDownloadCalls
 
@@ -343,14 +343,22 @@ class GpuAcceleratorSetupBannerTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Extracting DXC runtime & licenses…").assertIsDisplayed()
 
-        // 6. Ready -> displays ready title, directory path, and license notice
+        // 6. Ready -> visible on Models; hidden on Chat per SPEC-010 AC-7
         val readyDir = "C:\\Users\\demo\\AppData\\Local\\CinchRT\\native\\windows-x64"
         gpuController.setState(GpuAcceleratorSetupState.Ready(readyDir))
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Windows GPU Ready").assertIsDisplayed()
-        composeRule.onNodeWithText(readyDir, substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("LICENSE-MS.txt", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("LICENSE-LLVM.txt", substring = true).assertIsDisplayed()
+        if (expectReadyBannerVisible) {
+            composeRule.onNodeWithText("Windows GPU Ready").assertIsDisplayed()
+            composeRule.onNodeWithText(readyDir, substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("LICENSE-MS.txt", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithText("LICENSE-LLVM.txt", substring = true).assertIsDisplayed()
+        } else {
+            assertTrue(
+                composeRule.onAllNodesWithTag("gpu_dxc_setup_banner")
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+        }
 
         // 7. Error -> displays message and Retry Download button
         gpuController.setState(GpuAcceleratorSetupState.Error("Checksum verification failed"))

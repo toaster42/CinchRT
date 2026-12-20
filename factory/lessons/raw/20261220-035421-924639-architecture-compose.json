@@ -1,0 +1,20 @@
+{
+  "id": "L-20261220-924639",
+  "agent_role": "factory_reviewer",
+  "scope": "project",
+  "category": "architecture",
+  "severity": "medium",
+  "outcome": "failure",
+  "symptom": "Condensed dot-only ConnectivityPill lost Online/Offline semantics and fell below minimum touch target, and composer pill showed green loaded dot when a different model was selected",
+  "root_cause": "Condensed Box lacked Role.Button/contentDescription/stateDescription and checked loadedModelId != null instead of loadedModelId == selectedModelId",
+  "recommendation": "Preserve explicit semantics and >=36dp/48dp touch targets on condensed icon/dot controls, and gate loaded state styling on loadedModelId == selectedModelId",
+  "tags": [
+    "compose",
+    "accessibility",
+    "state",
+    "chat-ui"
+  ],
+  "created_at": "2026-12-20T03:54:21Z",
+  "project": ".",
+  "run_id": "RUN-20261220-001"
+}

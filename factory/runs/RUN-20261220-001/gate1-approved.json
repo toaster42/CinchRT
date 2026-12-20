@@ -1,0 +1,8 @@
+{
+    "runId":  "RUN-20261220-001",
+    "specPath":  "factory/specs/SPEC-010-chat-tab-redesign.md",
+    "specSha256":  "6c44dd35929adf2b1507cdb950d73c6bf650eca2aae1710f0258fc42a1536cf6",
+    "targetProject":  ".",
+    "approvedAtUtc":  "2026-12-20T03:44:42Z",
+    "approvedBy":  "user"
+}

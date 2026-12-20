@@ -1,0 +1,71 @@
+{
+  "runId": "RUN-20261220-001",
+  "specPath": "factory/specs/SPEC-010-chat-tab-redesign.md",
+  "verifiedAtUtc": "2026-12-20T04:34:30Z",
+  "commands": [
+    {
+      "name": "full_offline_verification_suite",
+      "command": "& $gradleBat :shared:jvmTest --rerun :jvm-services:test --rerun :composeApp:desktopTest --rerun :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun :androidApp:lintDebug :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+      "exitCode": 0
+    },
+    {
+      "name": "desktop_distributable_build",
+      "command": "& $gradleBat :desktopApp:createDistributable \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+      "exitCode": 0
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "DESIGN.md authored at repo root with M3 semantic roles matching Theme.kt, typography/monospace rules, <840dp/>=840dp breakpoints, 48.dp toolbar, composer dock, inspector/sheet patterns, and actionable-only Chat GPU banner rules; verified by factory_reviewer Round 2."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "AdaptiveAppNavigationTest & ComposeAppDesktopUiTest assert chat_slim_toolbar, chat_workspace_badge, chat_connectivity_badge, chat_telemetry_banner, chat_clear_button, chat_toggle_config_button, CinchRT • Chat absent, and CinchRT • Models present; visually confirmed at 1280x840, 960x800, and 440x880."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "AdaptiveAppNavigationTest, ComposeAppDesktopUiTest, and DesktopAppUiTest verify chat_runtime_inspector is collapsed by default and toggles both open and closed via chat_toggle_config_button and chat_model_pill."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "AgenticChatFlowUiTest compact test opens chat_runtime_sheet via chat_toggle_config_button, interacts with controls, dismisses via Done, and asserts chat_composer_input and chat_send_button remain >=36.dp; visually confirmed in after_chat_compact_sheet.png."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "AgenticChatFlowUiTest asserts chat_model_pill (with backend), chat_agent_chip, chat_hitl_chip, and chat_think_chip on w412dp compact layout; ComposeAppDesktopUiTest & DesktopAppUiTest verify expanded dock; visually verified in desktop screenshots."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "All runtime controls & testTags verified across 3 grouped sections; Thinking Budget slider expanded to 0..8192 (step 512, presets 0/1024/2048/4096/8192, default 4096) with per-model atomic JSON persistence verified by InstalledModelsRepositoryTest and ChatViewModelThinkingBudgetTest."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": "GpuAcceleratorSetupBannerTest (15/15 :composeApp:desktopTest) verifies all 7 states with Ready hidden on Chat and visible on Models; DesktopAppUiTest confirms Ready hidden on Chat and Missing displayed."
+    },
+    {
+      "id": "AC-8",
+      "status": "pass",
+      "evidence": "AgenticChatFlowUiTest verifies chat_session_trust_banner + Revoke stays visible after closing chat_runtime_inspector; ChatAndBenchmarkUiTest verifies chat_fallback_banner stays visible with inspector closed."
+    },
+    {
+      "id": "AC-9",
+      "status": "pass",
+      "evidence": "AdaptiveAppNavigationTest, ChatAndBenchmarkUiTest, AgenticChatFlowUiTest, ChatMarkdownAndCopyUiTest, MiniIdeFlowUiTest, and McpAndCustomToolsFlowUiTest load models via chat_empty_load_model_button without opening settings."
+    },
+    {
+      "id": "AC-10",
+      "status": "pass",
+      "evidence": "670/670 tests passed (shared: 191, jvm-services: 107, composeApp: 15, desktopApp: 81, androidApp: 276), :androidApp:lintDebug passed, :androidApp:assembleDebug passed, :desktopApp:createDistributable passed (exit 0)."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}

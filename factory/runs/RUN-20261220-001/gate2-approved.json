@@ -1,0 +1,7 @@
+{
+  "runId": "RUN-20261220-001",
+  "specPath": "factory/specs/SPEC-010-chat-tab-redesign.md",
+  "approvedAtUtc": "2026-12-20T04:35:15Z",
+  "approvedBy": "user",
+  "deliveryAction": "branch_commit_push_pr"
+}
