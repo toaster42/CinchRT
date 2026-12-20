@@ -17,13 +17,15 @@ data class EngineLoadRequest(
 )
 
 data class GenerationConfig(
-    val maxOutputTokens: Int = 4096, //2048, //was 512
+    val maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS,
     val temperature: Float = 0.2f,
     val topK: Int = 40,
     val enableThinking: Boolean = true,
     val thinkingTokenBudget: Int = DEFAULT_THINKING_TOKEN_BUDGET,
 ) {
     companion object {
+        const val DEFAULT_MAX_OUTPUT_TOKENS = 4096
+        const val MAX_MAX_OUTPUT_TOKENS = 8192
         const val DEFAULT_THINKING_TOKEN_BUDGET = 4096
         const val MAX_THINKING_TOKEN_BUDGET = 8192
     }
