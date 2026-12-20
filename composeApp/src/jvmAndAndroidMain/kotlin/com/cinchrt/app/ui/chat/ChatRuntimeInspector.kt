@@ -461,9 +461,9 @@ internal fun ChatRuntimeControlsBody(
 
         CompactSliderLabel(label = "Max Output Tokens", value = config.maxOutputTokens.toString())
         Slider(
-            value = config.maxOutputTokens.toFloat(),
+            value = config.maxOutputTokens.toFloat().coerceIn(64f, GenerationConfig.MAX_MAX_OUTPUT_TOKENS.toFloat()),
             onValueChange = { callbacks.onUpdateMaxTokens((it / 32f).roundToInt() * 32) },
-            valueRange = 64f..2048f,
+            valueRange = 64f..GenerationConfig.MAX_MAX_OUTPUT_TOKENS.toFloat(),
         )
     }
 
