@@ -245,7 +245,7 @@ class ChatViewModel(
     fun updateMaxOutputTokens(maxOutputTokens: Int) {
         val current = chatSessionController.uiState.value.generationConfig
         chatSessionController.updateGenerationConfig(
-            current.copy(maxOutputTokens = maxOutputTokens.coerceIn(32, 4096)),
+            current.copy(maxOutputTokens = maxOutputTokens.coerceIn(32, GenerationConfig.MAX_MAX_OUTPUT_TOKENS)),
         )
     }
 
