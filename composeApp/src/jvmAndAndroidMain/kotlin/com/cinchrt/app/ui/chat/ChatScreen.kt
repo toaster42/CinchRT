@@ -1,11 +1,9 @@
 package com.cinchrt.app.ui.chat
 
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,51 +11,28 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,9 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cinchrt.app.runtime.GpuAcceleratorSetupState
 import com.cinchrt.app.ui.components.GpuAcceleratorSetupBanner
@@ -85,12 +64,8 @@ import com.cinchrt.app.ui.platform.LocalPlatformUiActions
 import com.cinchrt.shared.agent.HitlApprovalMode
 import com.cinchrt.shared.chat.ChatRole
 import com.cinchrt.shared.chat.ChatTurn
-import com.cinchrt.shared.model.FallbackAttempt
-import com.cinchrt.shared.model.GenerationTelemetry
-import com.cinchrt.shared.model.HardwareBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
 fun ChatScreen(
@@ -103,6 +78,34 @@ fun ChatScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val platformUiActions = LocalPlatformUiActions.current
     var showWebSearchKeyDialog by rememberSaveable { mutableStateOf(false) }
+    var configOpen by rememberSaveable { mutableStateOf(false) }
+
+    val runtimeCallbacks = remember(viewModel, onOpenToolsModal) {
+        ChatRuntimeCallbacks(
+            onSelectModel = viewModel::selectModel,
+            onSelectBackendMode = viewModel::selectBackendMode,
+            onLoadModel = viewModel::requestLoadSelectedModel,
+            onUnloadModel = viewModel::unloadModel,
+            onUpdateTemperature = viewModel::updateTemperature,
+            onUpdateTopK = viewModel::updateTopK,
+            onUpdateMaxTokens = viewModel::updateMaxOutputTokens,
+            onUpdateEnableThinking = viewModel::updateEnableThinking,
+            onUpdateThinkingTokenBudget = viewModel::updateThinkingTokenBudget,
+            onSetAgentMode = viewModel::setAgentMode,
+            onSetHitlApprovalMode = viewModel::setHitlApprovalMode,
+            onOpenWebSearchKeyDialog = { showWebSearchKeyDialog = true },
+            onOpenToolsModal = onOpenToolsModal,
+            onClearMessages = viewModel::clearMessages,
+        )
+    }
+
+    if (!isExpanded && configOpen) {
+        ChatRuntimeModalSheet(
+            uiState = uiState,
+            callbacks = runtimeCallbacks,
+            onDismiss = { configOpen = false },
+        )
+    }
 
     uiState.pendingHighRamModel?.let { model ->
         val estimatedMb = model.estimatedRamMb
@@ -137,512 +140,292 @@ fun ChatScreen(
         )
     }
 
-    val runtimeCallbacks = remember(viewModel, onOpenToolsModal) {
-        ChatRuntimeCallbacks(
-            onSelectModel = viewModel::selectModel,
-            onSelectBackendMode = viewModel::selectBackendMode,
-            onLoadModel = viewModel::requestLoadSelectedModel,
-            onUnloadModel = viewModel::unloadModel,
-            onUpdateTemperature = viewModel::updateTemperature,
-            onUpdateTopK = viewModel::updateTopK,
-            onUpdateMaxTokens = viewModel::updateMaxOutputTokens,
-            onUpdateEnableThinking = viewModel::updateEnableThinking,
-            onUpdateThinkingTokenBudget = viewModel::updateThinkingTokenBudget,
-            onSetAgentMode = viewModel::setAgentMode,
-            onSetHitlApprovalMode = viewModel::setHitlApprovalMode,
-            onRefreshConnectivity = viewModel::refreshConnectivity,
-            onOpenWebSearchKeyDialog = { showWebSearchKeyDialog = true },
-            onOpenToolsModal = onOpenToolsModal,
-            onClearMessages = viewModel::clearMessages,
-        )
-    }
+    val layoutTestTag = if (isExpanded) "chat_expanded_layout" else "chat_compact_layout"
+    val showActionableGpuBanner =
+        uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable &&
+            uiState.gpuSetupState !is GpuAcceleratorSetupState.Ready
 
-    if (isExpanded) {
-        Row(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("chat_expanded_layout")
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
-                    GpuAcceleratorSetupBanner(
-                        state = uiState.gpuSetupState,
-                        onStartDownload = viewModel::startGpuSetupDownload,
-                        onCancelDownload = viewModel::cancelGpuSetupDownload,
-                    )
-                }
-                ChatRuntimeControlsCard(
-                    uiState = uiState,
-                    callbacks = runtimeCallbacks,
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ChatConversationPane(
-                    uiState = uiState,
-                    onComposerChange = viewModel::updateComposerText,
-                    onSend = viewModel::sendMessage,
-                    onStop = viewModel::stopGeneration,
-                    onApproveToolCall = viewModel::approveToolCall,
-                    onRejectToolCall = viewModel::rejectToolCall,
-                    onRevokeSessionTrust = viewModel::revokeSessionTrust,
-                    onOpenFileInEditor = onOpenFileInEditor,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-    } else {
-        var configExpanded by rememberSaveable { mutableStateOf(false) }
-
+    Row(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(layoutTestTag),
+    ) {
         Column(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("chat_compact_layout")
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val modelTitle = uiState.selectedModel?.displayName ?: "No model installed"
-                            val loadedBadge = if (uiState.loadedModelId != null) {
-                                "Loaded (${uiState.activeBackend?.name ?: "Active"})"
-                            } else {
-                                "Not loaded"
-                            }
-                            Text(
-                                text = modelTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "$loadedBadge • ${uiState.backendMode.label()}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!configExpanded && uiState.loadedModelId == null && uiState.selectedModel != null) {
-                                FilledTonalButton(
-                                    onClick = viewModel::requestLoadSelectedModel,
-                                    enabled = !uiState.isLoadingModel,
-                                    modifier = Modifier.testTag("chat_load_model_button"),
-                                ) {
-                                    Text(if (uiState.isLoadingModel) "Loading…" else "Load")
-                                }
-                            }
-                            IconButton(
-                                onClick = { configExpanded = !configExpanded },
-                                modifier = Modifier.testTag("chat_toggle_config_button"),
-                            ) {
-                                Icon(
-                                    imageVector = if (configExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                    contentDescription = "Toggle runtime configuration",
-                                )
-                            }
-                        }
-                    }
-
-                    if (configExpanded) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 360.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            ChatRuntimeControlsBody(
-                                uiState = uiState,
-                                callbacks = runtimeCallbacks,
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
-                GpuAcceleratorSetupBanner(
-                    state = uiState.gpuSetupState,
-                    onStartDownload = viewModel::startGpuSetupDownload,
-                    onCancelDownload = viewModel::cancelGpuSetupDownload,
-                )
-            }
-
-            ChatConversationPane(
+            ChatSlimToolbar(
                 uiState = uiState,
-                onComposerChange = viewModel::updateComposerText,
-                onSend = viewModel::sendMessage,
-                onStop = viewModel::stopGeneration,
-                onApproveToolCall = viewModel::approveToolCall,
-                onRejectToolCall = viewModel::rejectToolCall,
-                onRevokeSessionTrust = viewModel::revokeSessionTrust,
-                onOpenFileInEditor = onOpenFileInEditor,
+                configOpen = configOpen,
+                onRefreshConnectivity = viewModel::refreshConnectivity,
+                onClearMessages = viewModel::clearMessages,
+                onToggleConfig = { configOpen = !configOpen },
+            )
+
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-            )
-        }
-    }
-}
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (isExpanded) Modifier.widthIn(max = 820.dp) else Modifier)
+                        .padding(horizontal = if (isExpanded) 16.dp else 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showActionableGpuBanner) {
+                        GpuAcceleratorSetupBanner(
+                            state = uiState.gpuSetupState,
+                            onStartDownload = viewModel::startGpuSetupDownload,
+                            onCancelDownload = viewModel::cancelGpuSetupDownload,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
 
-private data class ChatRuntimeCallbacks(
-    val onSelectModel: (String) -> Unit,
-    val onSelectBackendMode: (ChatBackendMode) -> Unit,
-    val onLoadModel: () -> Unit,
-    val onUnloadModel: () -> Unit,
-    val onUpdateTemperature: (Float) -> Unit,
-    val onUpdateTopK: (Int) -> Unit,
-    val onUpdateMaxTokens: (Int) -> Unit,
-    val onUpdateEnableThinking: (Boolean) -> Unit,
-    val onUpdateThinkingTokenBudget: (Int) -> Unit,
-    val onSetAgentMode: (Boolean) -> Unit,
-    val onSetHitlApprovalMode: (HitlApprovalMode) -> Unit,
-    val onRefreshConnectivity: () -> Unit,
-    val onOpenWebSearchKeyDialog: () -> Unit,
-    val onOpenToolsModal: () -> Unit,
-    val onClearMessages: () -> Unit,
-)
+                    val activeBackend = uiState.activeBackend
+                    if (uiState.fallbackHistory.isNotEmpty() && activeBackend != null) {
+                        val primaryFailure = uiState.fallbackHistory.first()
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .testTag("chat_fallback_banner"),
+                        ) {
+                            Text(
+                                text = "Backend fallback: ${primaryFailure.backend.name} -> ${activeBackend.name}: ${primaryFailure.message}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
 
-@Composable
-private fun ChatRuntimeControlsCard(
-    uiState: ChatScreenUiState,
-    callbacks: ChatRuntimeCallbacks,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Tune, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Runtime & Sampling Config",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                    if (uiState.hitlApprovalMode == HitlApprovalMode.SESSION_TRUST) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .testTag("chat_session_trust_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WarningAmber,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Session Trust active: all tools auto-approved without confirmation.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = viewModel::revokeSessionTrust,
+                                    modifier = Modifier.testTag("chat_session_trust_revoke_button"),
+                                ) {
+                                    Text("Revoke")
+                                }
+                            }
+                        }
+                    }
+
+                    val statusMessage = uiState.statusMessage
+                    if (!statusMessage.isNullOrBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = statusMessage,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    val errorMessage = uiState.errorMessage
+                    if (!errorMessage.isNullOrBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    ChatMessagesArea(
+                        uiState = uiState,
+                        onLoadSelectedModel = viewModel::requestLoadSelectedModel,
+                        onApproveToolCall = viewModel::approveToolCall,
+                        onRejectToolCall = viewModel::rejectToolCall,
+                        onOpenFileInEditor = onOpenFileInEditor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    )
+
+                    ChatComposerDock(
+                        uiState = uiState,
+                        isCompact = !isExpanded,
+                        onComposerChange = viewModel::updateComposerText,
+                        onSend = viewModel::sendMessage,
+                        onStop = viewModel::stopGeneration,
+                        onToggleConfig = { configOpen = !configOpen },
+                        onToggleAgentMode = { viewModel.setAgentMode(!uiState.agentModeEnabled) },
+                        modifier = Modifier.padding(bottom = if (isExpanded) 12.dp else 10.dp),
+                    )
+                }
             }
-            ChatRuntimeControlsBody(
+        }
+
+        if (isExpanded && configOpen) {
+            ChatRuntimeInspectorDrawer(
                 uiState = uiState,
-                callbacks = callbacks,
+                callbacks = runtimeCallbacks,
+                onClose = { configOpen = false },
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ChatRuntimeControlsBody(
+private fun ChatMessagesArea(
     uiState: ChatScreenUiState,
-    callbacks: ChatRuntimeCallbacks,
+    onLoadSelectedModel: () -> Unit,
+    onApproveToolCall: (String) -> Unit,
+    onRejectToolCall: (String) -> Unit,
+    onOpenFileInEditor: ((path: String, line: Int?) -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
-    var modelMenuExpanded by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val hasOutputBelow by remember { derivedStateOf { listState.canScrollForward } }
 
-    ExposedDropdownMenuBox(
-        expanded = modelMenuExpanded,
-        onExpandedChange = { modelMenuExpanded = !modelMenuExpanded },
+    Box(modifier = modifier) {
+        if (uiState.messages.isEmpty()) {
+            ChatEmptyState(
+                uiState = uiState,
+                onLoadSelectedModel = onLoadSelectedModel,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("chat_messages_list"),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("chat_messages_list"),
+                contentPadding = PaddingValues(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(uiState.messages, key = { it.id }) { turn ->
+                    ChatTurnBubble(
+                        turn = turn,
+                        onApproveToolCall = onApproveToolCall,
+                        onRejectToolCall = onRejectToolCall,
+                        onOpenFileInEditor = onOpenFileInEditor,
+                    )
+                }
+            }
+        }
+
+        if (uiState.isGenerating && uiState.pendingApprovalCallId == null && hasOutputBelow) {
+            StreamingBelowIndicator(
+                onClick = {
+                    coroutineScope.launch {
+                        scrollListToBottom(listState)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatEmptyState(
+    uiState: ChatScreenUiState,
+    onLoadSelectedModel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        OutlinedTextField(
-            value = uiState.selectedModel?.displayName ?: "No installed models",
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Installed Model") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuExpanded) },
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
+        val model = uiState.selectedModel
+        val isSelectedModelLoaded = model != null && uiState.loadedModelId == model.id
+        val title = when {
+            model == null -> "No model installed"
+            isSelectedModelLoaded -> "${model.displayName} is ready"
+            uiState.loadedModelId != null -> "Switch to ${formatShortModelName(model.displayName, maxLength = 24)}?"
+            else -> "Ready to load ${formatShortModelName(model.displayName, maxLength = 28)}"
+        }
+        val subtitle = when {
+            model == null -> "Import or download a .litertlm model in the Models tab to start chatting offline."
+            isSelectedModelLoaded -> "Ask a coding question or switch on Agent mode to edit your workspace."
+            uiState.loadedModelId != null -> "A different model is currently loaded. Reload to switch to the selected model."
+            else -> "Load the selected model to start an offline coding chat, or open Runtime Config to tune settings."
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
         )
-        ExposedDropdownMenu(
-            expanded = modelMenuExpanded,
-            onDismissRequest = { modelMenuExpanded = false },
-        ) {
-            uiState.installedModels.forEach { model ->
-                DropdownMenuItem(
-                    text = { Text(model.displayName) },
-                    onClick = {
-                        callbacks.onSelectModel(model.id)
-                        modelMenuExpanded = false
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 420.dp),
+        )
+        if (model != null && !isSelectedModelLoaded) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = onLoadSelectedModel,
+                enabled = !uiState.isLoadingModel,
+                modifier = Modifier.testTag("chat_empty_load_model_button"),
+            ) {
+                Text(
+                    when {
+                        uiState.isLoadingModel -> "Loading…"
+                        uiState.loadedModelId != null -> "Reload Model"
+                        else -> "Load Model"
                     },
                 )
             }
         }
     }
-
-    Text(
-        text = "Backend Mode",
-        style = MaterialTheme.typography.labelLarge,
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        FilterChip(
-            selected = uiState.backendMode is ChatBackendMode.Auto,
-            onClick = { callbacks.onSelectBackendMode(ChatBackendMode.Auto) },
-            label = { Text(ChatBackendMode.Auto.label()) },
-        )
-        HardwareBackend.entries.forEach { backend ->
-            FilterChip(
-                selected = uiState.backendMode == ChatBackendMode.Pinned(backend),
-                onClick = { callbacks.onSelectBackendMode(ChatBackendMode.Pinned(backend)) },
-                label = { Text(backend.name) },
-            )
-        }
-    }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = callbacks.onLoadModel,
-            enabled = uiState.selectedModel != null && !uiState.isLoadingModel,
-            modifier = Modifier.testTag("chat_load_model_button"),
-        ) {
-            Text(
-                when {
-                    uiState.isLoadingModel -> "Loading…"
-                    uiState.loadedModelId == uiState.selectedModelId && uiState.loadedModelId != null -> "Reload Model"
-                    else -> "Load Model"
-                },
-            )
-        }
-        if (uiState.loadedModelId != null) {
-            OutlinedButton(onClick = callbacks.onUnloadModel) {
-                Text("Unload")
-            }
-        }
-        TextButton(onClick = callbacks.onClearMessages) {
-            Icon(Icons.Outlined.ClearAll, contentDescription = null)
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Clear")
-        }
-    }
-
-    if (uiState.isLoadingModel) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-    }
-
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Agent Mode",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "Enable multi-step workspace & web tool loop",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = uiState.agentModeEnabled,
-            onCheckedChange = callbacks.onSetAgentMode,
-            modifier = Modifier.testTag("chat_agent_mode_switch"),
-        )
-    }
-
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        AssistChip(
-            onClick = {},
-            modifier = Modifier.testTag("chat_workspace_badge"),
-            label = {
-                Text(
-                    text = "Workspace: ${uiState.activeWorkspaceName ?: "None"}",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            },
-        )
-        AssistChip(
-            onClick = callbacks.onRefreshConnectivity,
-            modifier = Modifier.testTag("chat_connectivity_badge"),
-            label = {
-                Text(
-                    text = if (uiState.isOnline) "Web Tools: Online" else "Web Tools: Offline",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            },
-            colors = AssistChipDefaults.assistChipColors(
-                containerColor = if (uiState.isOnline) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                labelColor = if (uiState.isOnline) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            ),
-        )
-    }
-
-    Text(
-        text = "Tool Approval Policy (HITL)",
-        style = MaterialTheme.typography.labelLarge,
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        HitlApprovalMode.entries.forEach { mode ->
-            FilterChip(
-                selected = uiState.hitlApprovalMode == mode,
-                onClick = { callbacks.onSetHitlApprovalMode(mode) },
-                modifier = Modifier.testTag("chat_hitl_mode_${mode.name}"),
-                label = { Text(hitlModeLabel(mode)) },
-            )
-        }
-    }
-
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        OutlinedButton(
-            onClick = callbacks.onOpenWebSearchKeyDialog,
-            modifier = Modifier.testTag("chat_web_search_key_button"),
-        ) {
-            Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(if (uiState.hasWebSearchApiKey) "Brave Search Key (Saved)" else "Brave Search Key")
-        }
-        OutlinedButton(
-            onClick = callbacks.onOpenToolsModal,
-            modifier = Modifier.testTag("chat_open_tools_button"),
-        ) {
-            Icon(Icons.Outlined.Build, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                if (uiState.activeExternalToolCount > 0) {
-                    "Tools & MCP (${uiState.activeExternalToolCount})"
-                } else {
-                    "Tools & MCP"
-                },
-            )
-        }
-    }
-
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-    val config = uiState.generationConfig
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Thinking Traces",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "Stream collapsible model reasoning",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = config.enableThinking,
-            onCheckedChange = callbacks.onUpdateEnableThinking,
-            modifier = Modifier.testTag("chat_thinking_toggle"),
-        )
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = "Thinking Budget: ${config.thinkingTokenBudget} tokens",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Slider(
-            value = config.thinkingTokenBudget.toFloat().coerceIn(0f, 2048f),
-            onValueChange = { callbacks.onUpdateThinkingTokenBudget((it / 256f).roundToInt() * 256) },
-            valueRange = 0f..2048f,
-            steps = 7,
-            enabled = config.enableThinking,
-            modifier = Modifier.testTag("chat_thinking_budget_slider"),
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            THINKING_BUDGET_PRESETS.forEach { preset ->
-                FilterChip(
-                    selected = config.thinkingTokenBudget == preset,
-                    onClick = { callbacks.onUpdateThinkingTokenBudget(preset) },
-                    enabled = config.enableThinking,
-                    modifier = Modifier.testTag("chat_thinking_budget_preset_$preset"),
-                    label = { Text(preset.toString()) },
-                )
-            }
-        }
-
-        Text(
-            text = "Temperature: ${"%.2f".format(config.temperature)}",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Slider(
-            value = config.temperature,
-            onValueChange = callbacks.onUpdateTemperature,
-            valueRange = 0f..1.5f,
-            steps = 14,
-        )
-
-        Text(
-            text = "Top-K: ${config.topK}",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Slider(
-            value = config.topK.toFloat(),
-            onValueChange = { callbacks.onUpdateTopK(it.roundToInt()) },
-            valueRange = 1f..100f,
-        )
-
-        Text(
-            text = "Max Output Tokens: ${config.maxOutputTokens}",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        Slider(
-            value = config.maxOutputTokens.toFloat(),
-            onValueChange = { callbacks.onUpdateMaxTokens((it / 32f).roundToInt() * 32) },
-            valueRange = 64f..2048f,
-        )
-    }
-}
-
-private val THINKING_BUDGET_PRESETS = listOf(0, 256, 512, 1024, 2048)
-
-private fun hitlModeLabel(mode: HitlApprovalMode): String = when (mode) {
-    HitlApprovalMode.STRICT_ASK_ALL -> "Strict (Ask All)"
-    HitlApprovalMode.AUTO_READ_GATE_MUTATING -> "Auto Read / Gate Mutating"
-    HitlApprovalMode.SESSION_TRUST -> "Session Trust"
 }
 
 @Composable
@@ -714,280 +497,11 @@ private fun WebSearchApiKeyDialog(
     )
 }
 
-@Composable
-private fun ChatConversationPane(
-    uiState: ChatScreenUiState,
-    onComposerChange: (String) -> Unit,
-    onSend: () -> Unit,
-    onStop: () -> Unit,
-    onApproveToolCall: (String) -> Unit,
-    onRejectToolCall: (String) -> Unit,
-    onRevokeSessionTrust: () -> Unit,
-    onOpenFileInEditor: ((path: String, line: Int?) -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        LiveTelemetryBanner(
-            activeBackend = uiState.activeBackend,
-            fallbackHistory = uiState.fallbackHistory,
-            telemetry = uiState.latestTelemetry,
-            loadedModelId = uiState.loadedModelId,
-        )
-
-        if (uiState.hitlApprovalMode == HitlApprovalMode.SESSION_TRUST) {
-            Surface(
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("chat_session_trust_banner"),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.WarningAmber,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Session Trust active: all tools auto-approved without confirmation.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = onRevokeSessionTrust,
-                        modifier = Modifier.testTag("chat_session_trust_revoke_button"),
-                    ) {
-                        Text("Revoke")
-                    }
-                }
-            }
-        }
-
-        if (!uiState.statusMessage.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = uiState.statusMessage,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(10.dp),
-                )
-            }
-        }
-
-        if (!uiState.errorMessage.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = uiState.errorMessage,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(10.dp),
-                )
-            }
-        }
-
-        val listState = rememberLazyListState()
-        val coroutineScope = rememberCoroutineScope()
-        val hasOutputBelow by remember { derivedStateOf { listState.canScrollForward } }
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("chat_messages_list"),
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (uiState.messages.isEmpty()) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            ),
-                        ) {
-                            Text(
-                                text = "Select and load an installed .litertlm model, then ask a coding question offline.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                    }
-                } else {
-                    items(uiState.messages, key = { it.id }) { turn ->
-                        ChatTurnBubble(
-                            turn = turn,
-                            onApproveToolCall = onApproveToolCall,
-                            onRejectToolCall = onRejectToolCall,
-                            onOpenFileInEditor = onOpenFileInEditor,
-                        )
-                    }
-                }
-            }
-
-            if (uiState.isGenerating && uiState.pendingApprovalCallId == null && hasOutputBelow) {
-                StreamingBelowIndicator(
-                    onClick = {
-                        coroutineScope.launch {
-                            scrollListToBottom(listState)
-                        }
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp),
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = uiState.composerText,
-                onValueChange = onComposerChange,
-                placeholder = { Text("Ask a local coding question…") },
-                maxLines = 4,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("chat_composer_input"),
-            )
-            if (uiState.isGenerating) {
-                Button(
-                    onClick = onStop,
-                    modifier = Modifier.testTag("chat_stop_button"),
-                ) {
-                    Icon(Icons.Outlined.Stop, contentDescription = "Stop Generation")
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Stop")
-                }
-            } else {
-                Button(
-                    onClick = onSend,
-                    enabled = uiState.composerText.isNotBlank(),
-                    modifier = Modifier.testTag("chat_send_button"),
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send")
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Send")
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LiveTelemetryBanner(
-    activeBackend: HardwareBackend?,
-    fallbackHistory: List<FallbackAttempt>,
-    telemetry: GenerationTelemetry?,
-    loadedModelId: String?,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("chat_telemetry_banner"),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                AssistChip(
-                    onClick = {},
-                    label = {
-                        Text(
-                            text = if (activeBackend != null) {
-                                "Backend: ${activeBackend.name}"
-                            } else {
-                                "Backend: Idle"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    },
-                )
-                if (fallbackHistory.isNotEmpty() && activeBackend != null) {
-                    val primaryFailure = fallbackHistory.first()
-                    AssistChip(
-                        onClick = {},
-                        label = {
-                            Text(
-                                text = "${primaryFailure.backend.name} -> ${activeBackend.name}: ${primaryFailure.message}",
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            labelColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        ),
-                    )
-                }
-                if (loadedModelId != null) {
-                    AssistChip(
-                        onClick = {},
-                        label = {
-                            Text(
-                                text = "Model: $loadedModelId",
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        },
-                    )
-                }
-            }
-
-            if (telemetry != null) {
-                Text(
-                    text = "TTFT ${telemetry.ttftMs} ms • Prefill ${"%.1f".format(telemetry.prefillTokensPerSec)} tok/s • Decode ${"%.1f".format(telemetry.decodeTokensPerSec)} tok/s • Peak ${telemetry.peakMemoryMb} MB",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Text(
-                    text = "TTFT -- ms • Prefill -- tok/s • Decode -- tok/s • Peak -- MB",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
 private suspend fun scrollListToBottom(listState: LazyListState) {
     val lastIndex = listState.layoutInfo.totalItemsCount - 1
     if (lastIndex < 0) return
 
-    listState.animateScrollToItem(lastIndex)
+    listState.scrollToItem(lastIndex)
     // A tall single assistant turn can remain taller than the viewport after aligning its top
     // edge; advance by remaining bottom overflow without using Int.MAX_VALUE offsets.
     var iterations = 0
@@ -997,13 +511,13 @@ private suspend fun scrollListToBottom(listState: LazyListState) {
         if (currentLastIndex < 0) break
         val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull() ?: break
         if (lastVisible.index < currentLastIndex) {
-            listState.animateScrollToItem(currentLastIndex)
+            listState.scrollToItem(currentLastIndex)
         } else {
             val remaining = (lastVisible.offset + lastVisible.size + layoutInfo.afterContentPadding) -
                 layoutInfo.viewportEndOffset
             val delta = if (remaining > 0) remaining.toFloat() else layoutInfo.viewportSize.height.toFloat()
             if (delta <= 0f) break
-            val consumed = listState.animateScrollBy(delta)
+            val consumed = listState.scrollBy(delta)
             if (consumed <= 0.5f) break
         }
         iterations += 1
@@ -1015,20 +529,9 @@ private fun ChatTurnBubble(
     turn: ChatTurn,
     onApproveToolCall: (String) -> Unit,
     onRejectToolCall: (String) -> Unit,
-    onCopyMessage: ((String) -> Unit)? = null,
     onOpenFileInEditor: ((path: String, line: Int?) -> Unit)? = null,
 ) {
     val isUser = turn.role == ChatRole.USER
-    val containerColor = if (isUser) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-    }
-    val contentColor = if (isUser) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
     val platformUiActions = LocalPlatformUiActions.current
     var copied by remember(turn.id) { mutableStateOf(false) }
     var copyCount by remember(turn.id) { mutableIntStateOf(0) }
@@ -1040,74 +543,37 @@ private fun ChatTurnBubble(
         }
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    if (isUser) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(
+                    topStart = 16.dp,
+                    topEnd = 16.dp,
+                    bottomStart = 16.dp,
+                    bottomEnd = 4.dp,
+                ),
+                modifier = Modifier.widthIn(max = 580.dp),
             ) {
                 Text(
-                    text = if (isUser) "You" else "Assistant",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor,
+                    text = turn.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (turn.isStreaming) {
-                        Text(
-                            text = "Streaming…",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else if (turn.wasCancelled) {
-                        Text(
-                            text = "Stopped",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
-                        )
-                    }
-                    if (!isUser && turn.text.isNotEmpty()) {
-                        if (copied) {
-                            Text(
-                                text = "Copied",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.testTag("chat_copied_indicator_${turn.id}"),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                platformUiActions.copyToClipboard("Assistant message", turn.text)
-                                onCopyMessage?.invoke(turn.text)
-                                copied = true
-                                copyCount += 1
-                            },
-                            modifier = Modifier.testTag("chat_copy_message_${turn.id}"),
-                        ) {
-                            Icon(
-                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                                contentDescription = if (copied) "Copied" else "Copy message",
-                                tint = if (copied) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-                }
             }
-            if (!isUser && (turn.isThinking || turn.thinkingText.isNotBlank())) {
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (turn.isThinking || turn.thinkingText.isNotBlank()) {
                 ThinkingTraceCard(
                     turnId = turn.id,
                     thinkingText = turn.thinkingText,
@@ -1116,7 +582,8 @@ private fun ChatTurnBubble(
                     hasAnswerStarted = turn.text.isNotEmpty(),
                 )
             }
-            if (!isUser && turn.toolCalls.isNotEmpty()) {
+
+            if (turn.toolCalls.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1133,30 +600,90 @@ private fun ChatTurnBubble(
                     }
                 }
             }
+
             when {
-                isUser -> {
-                    Text(
-                        text = turn.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = contentColor,
-                    )
-                }
                 turn.isStreaming && turn.text.isEmpty() && !turn.isThinking && turn.toolCalls.isEmpty() -> {
                     TypingIndicator()
                 }
                 turn.text.isNotEmpty() -> {
                     MarkdownMessageContent(
                         markdown = turn.text,
-                        textColor = contentColor,
+                        textColor = MaterialTheme.colorScheme.onBackground,
                     )
                 }
             }
-            turn.telemetry?.let { t ->
-                Text(
-                    text = "${t.activeBackend.name} • TTFT ${t.ttftMs} ms • ${"%.1f".format(t.decodeTokensPerSec)} tok/s • ${t.peakMemoryMb} MB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+
+            if (turn.isStreaming || turn.wasCancelled || turn.text.isNotEmpty() || turn.telemetry != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    turn.telemetry?.let { t ->
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "%s · TTFT %dms · %.1f t/s · %d MB",
+                                t.activeBackend.name,
+                                t.ttftMs,
+                                t.decodeTokensPerSec,
+                                t.peakMemoryMb,
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (turn.isStreaming) {
+                        Text(
+                            text = "Streaming…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else if (turn.wasCancelled) {
+                        Text(
+                            text = "Stopped",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    if (turn.text.isNotEmpty()) {
+                        if (copied) {
+                            Text(
+                                text = "Copied",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("chat_copied_indicator_${turn.id}"),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                platformUiActions.copyToClipboard("Assistant message", turn.text)
+                                copied = true
+                                copyCount += 1
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("chat_copy_message_${turn.id}"),
+                        ) {
+                            Icon(
+                                imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                                contentDescription = if (copied) "Copied" else "Copy message",
+                                tint = if (copied) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

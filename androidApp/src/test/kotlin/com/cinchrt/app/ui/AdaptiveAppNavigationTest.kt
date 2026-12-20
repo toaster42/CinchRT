@@ -3,7 +3,9 @@ package com.cinchrt.app.ui
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +25,7 @@ import com.cinchrt.shared.model.ModelSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -86,13 +89,20 @@ class AdaptiveAppNavigationTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("shell_compact").assertIsDisplayed()
             composeRule.onNodeWithTag("models_compact_layout").assertIsDisplayed()
+            composeRule.onNodeWithText("CinchRT • Models").assertIsDisplayed()
             composeRule.onNodeWithText("Device & Model Storage").assertIsDisplayed()
             composeRule.onNodeWithText("Gemma 4 E2B IT (INT4)").assertIsDisplayed()
 
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("chat_compact_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_slim_toolbar").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_telemetry_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_model_pill").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Chat").fetchSemanticsNodes().size,
+            )
 
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
@@ -121,9 +131,24 @@ class AdaptiveAppNavigationTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("chat_expanded_layout").assertIsDisplayed()
-            composeRule.onNodeWithText("Runtime & Sampling Config").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_slim_toolbar").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_telemetry_banner").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_composer_input").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_model_pill").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("chat_runtime_inspector").fetchSemanticsNodes().size,
+            )
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_runtime_inspector").assertIsDisplayed()
+            composeRule.onNodeWithText("Runtime Config").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_model_pill").performClick()
+            composeRule.waitForIdle()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("chat_runtime_inspector").fetchSemanticsNodes().size,
+            )
 
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
@@ -168,9 +193,9 @@ class AdaptiveAppNavigationTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithTag("chat_load_model_button").performClick()
+            composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("GPU", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Explain tailrec")
@@ -184,8 +209,9 @@ class AdaptiveAppNavigationTest {
             scenario.recreate()
             composeRule.waitForIdle()
 
+            composeRule.onNodeWithTag("chat_slim_toolbar").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_telemetry_banner").assertIsDisplayed()
-            composeRule.onNodeWithText("Backend: GPU").assertIsDisplayed()
+            composeRule.onAllNodesWithText("GPU", substring = true).onFirst().assertIsDisplayed()
             composeRule.onNodeWithText("Explain tailrec").assertIsDisplayed()
             composeRule.onNodeWithText("Hello from CinchRT.").assertIsDisplayed()
         }

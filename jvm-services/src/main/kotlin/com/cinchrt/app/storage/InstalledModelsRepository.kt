@@ -37,6 +37,22 @@ class InstalledModelsRepository(
         _models.value = updated
     }
 
+    suspend fun updateThinkingTokenBudget(modelId: String, budget: Int) {
+        val updated = jsonStore.update { existing ->
+            var changed = false
+            val next = existing.map { record ->
+                if (record.id == modelId && record.preferredThinkingTokenBudget != budget) {
+                    changed = true
+                    record.copy(preferredThinkingTokenBudget = budget)
+                } else {
+                    record
+                }
+            }
+            if (changed) next else existing
+        }
+        _models.value = updated
+    }
+
     suspend fun remove(modelId: String): InstalledModelRecord? {
         var removed: InstalledModelRecord? = null
         val updated = jsonStore.update { existing ->

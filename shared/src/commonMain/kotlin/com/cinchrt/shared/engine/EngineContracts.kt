@@ -21,8 +21,13 @@ data class GenerationConfig(
     val temperature: Float = 0.2f,
     val topK: Int = 40,
     val enableThinking: Boolean = true,
-    val thinkingTokenBudget: Int = 4096 //2048 //was 512
-)
+    val thinkingTokenBudget: Int = DEFAULT_THINKING_TOKEN_BUDGET,
+) {
+    companion object {
+        const val DEFAULT_THINKING_TOKEN_BUDGET = 4096
+        const val MAX_THINKING_TOKEN_BUDGET = 8192
+    }
+}
 
 sealed interface TokenStreamEvent {
     data class ThinkingToken(val text: String, val elapsedMs: Long) : TokenStreamEvent

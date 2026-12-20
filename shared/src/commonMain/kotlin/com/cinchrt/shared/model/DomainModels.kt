@@ -79,7 +79,8 @@ data class InstalledModelRecord(
         HardwareBackend.NPU,
         HardwareBackend.GPU,
         HardwareBackend.CPU
-    )
+    ),
+    val preferredThinkingTokenBudget: Int? = null,
 )
 
 @Serializable

@@ -259,13 +259,16 @@ class McpAndCustomToolsFlowUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("chat_compact_layout").assertIsDisplayed()
 
-            composeRule.onNodeWithTag("chat_load_model_button").performClick()
-            composeRule.waitUntil(timeoutMillis = 5_000L) {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
+            waitUntilWithMainLooper {
+                fakeEngine.activeBackend != null
             }
+            composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_runtime_sheet").assertIsDisplayed()
 
             composeRule.onNodeWithTag("chat_open_tools_button").performScrollTo().performClick()
             composeRule.waitForIdle()
@@ -335,7 +338,8 @@ class McpAndCustomToolsFlowUiTest {
                 .performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("chat_agent_mode_switch").assertIsOn()
-            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            composeRule.onNodeWithText("Done").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             composeRule.waitForIdle()
 
             // Switch to manual clock before starting generation (TypingIndicator uses infinite animation).
@@ -445,6 +449,9 @@ class McpAndCustomToolsFlowUiTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("chat_expanded_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_runtime_inspector").assertIsDisplayed()
 
             composeRule.onNodeWithTag("chat_open_tools_button").performScrollTo().performClick()
             composeRule.waitForIdle()
@@ -479,10 +486,12 @@ class McpAndCustomToolsFlowUiTest {
             composeRule.mainClock.autoAdvance = false
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+                fakeEngine.activeBackend != null
             }
 
             composeRule.onNodeWithTag("chat_agent_mode_switch").performClick()
+            advanceComposeFramesOnly(totalMs = 64L)
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Check CI status")

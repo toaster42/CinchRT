@@ -335,9 +335,9 @@ class ChatMarkdownAndCopyUiTest {
         advanceComposeFramesOnly(totalMs = 64L)
         composeRule.onNodeWithTag("nav_chat").performClick()
         advanceComposeFramesOnly(totalMs = 64L)
-        composeRule.onNodeWithTag("chat_load_model_button").performClick()
+        composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
         waitUntilWithClock {
-            composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+            fakeEngine.activeBackend != null
         }
     }
 

@@ -3,10 +3,14 @@ package com.cinchrt.app.ui.chat
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
+import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -133,12 +137,42 @@ class AgenticChatFlowUiTest {
             composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("chat_compact_layout").assertIsDisplayed()
-            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
-            composeRule.waitForIdle()
-
-            // Even with config expanded on a 412dp phone, messages list and composer remain usable.
+            composeRule.onNodeWithTag("chat_slim_toolbar").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_messages_list").assertIsDisplayed()
-            composeRule.onNodeWithTag("chat_composer_input").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_composer_input")
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(36.dp)
+            composeRule.onNodeWithTag("chat_send_button")
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(36.dp)
+                .assertWidthIsAtLeast(36.dp)
+
+            // Compact composer dock shows model+backend pill, Agent, HITL, and Think chips (AC-5).
+            composeRule.onNodeWithTag("chat_model_pill").assertIsDisplayed()
+            composeRule.onNodeWithText("Auto", substring = true).assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_agent_chip").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_hitl_chip").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_think_chip").performScrollTo().assertIsDisplayed()
+
+            // Workspace and connectivity badges live in the slim toolbar, always visible.
+            composeRule.onNodeWithTag("chat_workspace_badge").assertIsDisplayed()
+            composeRule.onNodeWithText("CinchRepo").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_connectivity_badge")
+                .assertIsDisplayed()
+                .assertContentDescriptionContains("offline", substring = true, ignoreCase = true)
+
+            // Flip connectivity online and refresh via toolbar badge tap.
+            connectivityProvider.online = true
+            composeRule.onNodeWithTag("chat_connectivity_badge").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_connectivity_badge")
+                .assertContentDescriptionContains("online", substring = true, ignoreCase = true)
+
+            // Open Runtime Config ModalBottomSheet.
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_runtime_sheet").assertIsDisplayed()
 
             composeRule.onNodeWithTag("chat_agent_mode_switch")
                 .performScrollTo()
@@ -148,23 +182,7 @@ class AgenticChatFlowUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("chat_agent_mode_switch").assertIsOn()
 
-            composeRule.onNodeWithTag("chat_workspace_badge")
-                .performScrollTo()
-                .assertIsDisplayed()
-            composeRule.onNodeWithText("Workspace: CinchRepo").assertIsDisplayed()
-
-            composeRule.onNodeWithTag("chat_connectivity_badge")
-                .performScrollTo()
-                .assertIsDisplayed()
-            composeRule.onNodeWithText("Web Tools: Offline").assertIsDisplayed()
-
-            // Flip connectivity online and refresh via badge tap.
-            connectivityProvider.online = true
-            composeRule.onNodeWithTag("chat_connectivity_badge").performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithText("Web Tools: Online").assertIsDisplayed()
-
-            // Verify HITL policy chips and Thinking controls.
+            // Verify HITL policy chips and Thinking controls inside the sheet.
             composeRule.onNodeWithTag("chat_hitl_mode_STRICT_ASK_ALL")
                 .performScrollTo()
                 .assertIsDisplayed()
@@ -191,6 +209,18 @@ class AgenticChatFlowUiTest {
             composeRule.onNodeWithTag("chat_web_search_key_button")
                 .performScrollTo()
                 .assertIsDisplayed()
+
+            // Dismiss sheet and verify composer remains intact and unclipped.
+            composeRule.onNodeWithText("Done").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_composer_input")
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(36.dp)
+            composeRule.onNodeWithTag("chat_send_button")
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(36.dp)
+                .assertWidthIsAtLeast(36.dp)
         }
     }
 
@@ -199,6 +229,8 @@ class AgenticChatFlowUiTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_chat").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
             composeRule.waitForIdle()
 
             // Test Web Search API key dialog: invalid whitespace input redacts secret.
@@ -229,7 +261,7 @@ class AgenticChatFlowUiTest {
             composeRule.waitForIdle()
 
             assertEquals("bsa_validApiKey1234", webSearchTokenStore.getToken())
-            composeRule.onNodeWithText("Brave Search Key (Saved)").assertIsDisplayed()
+            composeRule.onNodeWithText("Brave Key (Saved)").assertIsDisplayed()
 
             composeRule.onNodeWithTag("chat_web_search_key_button")
                 .performScrollTo()
@@ -305,19 +337,26 @@ class AgenticChatFlowUiTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
             composeRule.onNodeWithTag("chat_expanded_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            advanceComposeFramesOnly(totalMs = 64L)
+            composeRule.onNodeWithTag("chat_runtime_inspector").assertIsDisplayed()
 
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+                fakeEngine.activeBackend != null
             }
 
-            // Enable Agent Mode & verify offline badge.
+            // Enable Agent Mode & verify offline badge in slim toolbar.
             composeRule.onNodeWithTag("chat_agent_mode_switch").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
-            composeRule.onNodeWithText("Web Tools: Offline").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_connectivity_badge")
+                .assertIsDisplayed()
+                .assertContentDescriptionContains("offline", substring = true, ignoreCase = true)
 
-            // Verify Session Trust banner and 1-tap Revoke revert to AUTO_READ_GATE_MUTATING.
+            // Verify Session Trust banner remains visible even when the inspector is closed!
             composeRule.onNodeWithTag("chat_hitl_mode_SESSION_TRUST").performClick()
+            advanceComposeFramesOnly(totalMs = 64L)
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
             composeRule.onNodeWithTag("chat_session_trust_banner").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_session_trust_revoke_button").performClick()
@@ -424,12 +463,12 @@ class AgenticChatFlowUiTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
 
-            composeRule.onNodeWithTag("chat_load_model_button").performClick()
+            composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+                fakeEngine.activeBackend != null
             }
 
-            composeRule.onNodeWithTag("chat_agent_mode_switch").performClick()
+            composeRule.onNodeWithTag("chat_agent_chip").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Patch Hello.kt")
@@ -474,9 +513,9 @@ class AgenticChatFlowUiTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
 
-            composeRule.onNodeWithTag("chat_load_model_button").performClick()
+            composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+                fakeEngine.activeBackend != null
             }
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Analyze AST")

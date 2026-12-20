@@ -65,14 +65,6 @@ fun CinchRtApp(
         WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
     )
 
-    if (showToolsModal && toolsManagementViewModel != null) {
-        ToolsManagementModal(
-            viewModel = toolsManagementViewModel,
-            onDismiss = { showToolsModal = false },
-            isExpanded = isExpanded,
-        )
-    }
-
     NavigationSuiteScaffold(
         modifier = modifier
             .fillMaxSize()
@@ -96,15 +88,17 @@ fun CinchRtApp(
     ) {
         Scaffold(
             topBar = {
-                CenterAlignedTopAppBar(
-                    title = {
-                        Text(
-                            text = "CinchRT • ${currentDestination.label}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
-                )
+                if (currentDestination != CinchRtDestination.CHAT) {
+                    CenterAlignedTopAppBar(
+                        title = {
+                            Text(
+                                text = "CinchRT • ${currentDestination.label}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        },
+                    )
+                }
             },
         ) { innerPadding ->
             val contentModifier = Modifier
@@ -155,5 +149,13 @@ fun CinchRtApp(
                 )
             }
         }
+    }
+
+    if (showToolsModal && toolsManagementViewModel != null) {
+        ToolsManagementModal(
+            viewModel = toolsManagementViewModel,
+            onDismiss = { showToolsModal = false },
+            isExpanded = isExpanded,
+        )
     }
 }

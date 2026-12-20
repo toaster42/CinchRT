@@ -109,6 +109,9 @@ class ChatViewModel(
 
     private val emptyWorkspaceFlow = MutableStateFlow<WorkspaceRecord?>(null)
     private val emptyExternalToolCountFlow = MutableStateFlow(0)
+    private val thinkingBudgetLock = Any()
+    private val pendingThinkingBudgets = mutableMapOf<String, Int>()
+    private var appliedThinkingBudgetModelId: String? = null
 
     private val localControls = MutableStateFlow(
         ChatLocalControlsState(
@@ -185,12 +188,20 @@ class ChatViewModel(
         ),
     )
 
+    init {
+        installedModelsRepository.models.value.firstOrNull()?.let { initialModel ->
+            applyThinkingBudgetForModel(initialModel)
+        }
+    }
+
     fun selectModel(modelId: String) {
         localControls.update { it.copy(selectedModelId = modelId, localErrorMessage = null) }
+        installedModelsRepository.getById(modelId)?.let { applyThinkingBudgetForModel(it) }
     }
 
     fun openFromModelsTab(model: InstalledModelRecord) {
         localControls.update { it.copy(selectedModelId = model.id, localErrorMessage = null) }
+        applyThinkingBudgetForModel(model)
         requestLoadModel(model)
     }
 
@@ -246,10 +257,35 @@ class ChatViewModel(
     }
 
     fun updateThinkingTokenBudget(budget: Int) {
+        val clamped = budget.coerceIn(0, GenerationConfig.MAX_THINKING_TOKEN_BUDGET)
         val current = chatSessionController.uiState.value.generationConfig
         chatSessionController.updateGenerationConfig(
-            current.copy(thinkingTokenBudget = budget.coerceIn(0, 2048)),
+            current.copy(thinkingTokenBudget = clamped),
         )
+        val targetModelId = uiState.value.selectedModelId ?: return
+        synchronized(thinkingBudgetLock) {
+            pendingThinkingBudgets[targetModelId] = clamped
+            appliedThinkingBudgetModelId = targetModelId
+        }
+        viewModelScope.launch {
+            installedModelsRepository.updateThinkingTokenBudget(targetModelId, clamped)
+        }
+    }
+
+    private fun applyThinkingBudgetForModel(model: InstalledModelRecord) {
+        val targetBudget = synchronized(thinkingBudgetLock) {
+            if (appliedThinkingBudgetModelId == model.id) return
+            appliedThinkingBudgetModelId = model.id
+            (pendingThinkingBudgets[model.id] ?: model.preferredThinkingTokenBudget)
+                ?.coerceIn(0, GenerationConfig.MAX_THINKING_TOKEN_BUDGET)
+                ?: GenerationConfig.DEFAULT_THINKING_TOKEN_BUDGET
+        }
+        val current = chatSessionController.uiState.value.generationConfig
+        if (current.thinkingTokenBudget != targetBudget) {
+            chatSessionController.updateGenerationConfig(
+                current.copy(thinkingTokenBudget = targetBudget),
+            )
+        }
     }
 
     fun setAgentMode(enabled: Boolean) {
@@ -459,6 +495,7 @@ class ChatViewModel(
     }
 
     private fun performLoadModel(model: InstalledModelRecord) {
+        applyThinkingBudgetForModel(model)
         val policy = localControls.value.backendMode.toPolicy()
         val request = EngineLoadRequest(
             modelId = model.id,

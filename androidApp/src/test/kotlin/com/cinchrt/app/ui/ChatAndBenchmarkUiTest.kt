@@ -143,14 +143,21 @@ class ChatAndBenchmarkUiTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithText("Auto (GPU -> NPU -> CPU)").assertIsDisplayed()
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_runtime_inspector").assertIsDisplayed()
+            composeRule.onNodeWithText("Auto").assertIsDisplayed()
 
             composeRule.onNodeWithTag("chat_load_model_button").performClick()
-            composeRule.waitUntil(timeoutMillis = 5_000L) {
-                composeRule.onAllNodesWithText("Backend: NPU").fetchSemanticsNodes().isNotEmpty()
+            waitForMainLooperCondition {
+                fakeEngine.activeBackend == HardwareBackend.NPU
             }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
+            composeRule.waitForIdle()
 
-            composeRule.onNodeWithText("GPU -> NPU: GPU delegate unavailable on test device")
+            composeRule.onNodeWithTag("chat_fallback_banner").assertIsDisplayed()
+            composeRule.onNodeWithText("GPU -> NPU: GPU delegate unavailable on test device", substring = true)
                 .assertIsDisplayed()
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Write sum")
@@ -160,10 +167,10 @@ class ChatAndBenchmarkUiTest {
                 composeRule.onAllNodesWithText("fun sum() = 42").fetchSemanticsNodes().isNotEmpty()
             }
 
-            composeRule.onAllNodesWithText("TTFT 18 ms", substring = true)
+            composeRule.onAllNodesWithText("TTFT 18ms", substring = true)
                 .onFirst()
                 .assertIsDisplayed()
-            composeRule.onAllNodesWithText("Peak 1640 MB", substring = true)
+            composeRule.onAllNodesWithText("1640 MB", substring = true)
                 .onFirst()
                 .assertIsDisplayed()
         }
@@ -183,16 +190,17 @@ class ChatAndBenchmarkUiTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithTag("chat_load_model_button").performClick()
+            composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText("High-RAM Warning").assertIsDisplayed()
             assertNull(fakeEngine.activeBackend)
 
             composeRule.onNodeWithTag("high_ram_confirm_button").performClick()
-            composeRule.waitUntil(timeoutMillis = 5_000L) {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+            waitForMainLooperCondition {
+                fakeEngine.activeBackend == HardwareBackend.GPU
             }
+            composeRule.waitForIdle()
             assertEquals(HardwareBackend.GPU, fakeEngine.activeBackend)
         }
     }
@@ -341,10 +349,11 @@ class ChatAndBenchmarkUiTest {
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithTag("chat_load_model_button").performClick()
-            composeRule.waitUntil(timeoutMillis = 5_000L) {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
+            waitForMainLooperCondition {
+                fakeEngine.activeBackend == HardwareBackend.GPU
             }
+            composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Stream slowly")
             composeRule.onNodeWithTag("chat_send_button").performClick()

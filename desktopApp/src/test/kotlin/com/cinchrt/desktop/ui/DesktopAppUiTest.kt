@@ -182,10 +182,19 @@ class DesktopAppUiTest {
         }
         assertEquals(1, container.installedModelsRepository.models.value.size)
 
-        // 2. Chat tab: load model and stream a response using FakeInferenceEngine.
+        // 2. Chat tab: inspector collapsed by default; open via model pill, load model, and stream response.
         composeRule.onNodeWithTag("nav_chat").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chat_expanded_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("chat_slim_toolbar").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithTag("chat_runtime_inspector")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag("chat_model_pill").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chat_runtime_inspector").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_load_model_button").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             fakeEngine.activeBackend != null
@@ -199,8 +208,8 @@ class DesktopAppUiTest {
         }
         composeRule.onNodeWithText("Hello from Desktop!", substring = true).assertIsDisplayed()
 
-        // 3. ToolsManagementModal: open from Chat & inspect Built-in, MCP, Custom Tools tabs.
-        composeRule.onNodeWithTag("chat_open_tools_button").performClick()
+        // 3. ToolsManagementModal: open from Chat inspector & inspect Built-in, MCP, Custom Tools tabs.
+        composeRule.onNodeWithTag("chat_open_tools_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tools_modal").assertIsDisplayed()
         composeRule.onNodeWithTag("tools_tab_mcp").performClick()
@@ -316,12 +325,21 @@ class DesktopAppUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Windows GPU Ready").assertIsDisplayed()
 
-            // Navigate to Chat tab: Ready banner is visible on Chat as well
+            // Navigate to Chat tab: Ready banner is hidden on Chat (stays visible on Models).
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("chat_expanded_layout").assertIsDisplayed()
+            assertTrue(
+                composeRule.onAllNodesWithTag("gpu_dxc_setup_banner")
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+
+            // Actionable Missing / Error states DO appear on Chat.
+            dxcController.setState(GpuAcceleratorSetupState.Missing(estimatedDownloadMb = 31))
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("gpu_dxc_setup_banner").assertIsDisplayed()
-            composeRule.onNodeWithText("Windows GPU Ready").assertIsDisplayed()
+            composeRule.onNodeWithTag("gpu_dxc_download_button").assertIsDisplayed()
 
             // NotApplicable: banner disappears from both Chat and Models
             dxcController.setState(GpuAcceleratorSetupState.NotApplicable)

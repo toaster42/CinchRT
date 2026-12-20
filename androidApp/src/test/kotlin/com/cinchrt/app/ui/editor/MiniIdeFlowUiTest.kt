@@ -690,21 +690,13 @@ class MiniIdeFlowUiTest {
                 composeRule.onNodeWithTag("chat_compact_layout").assertIsDisplayed()
             }
 
-            composeRule.onNodeWithTag("chat_load_model_button").performClick()
+            composeRule.onNodeWithTag("chat_empty_load_model_button").performClick()
             waitUntilWithClock {
-                composeRule.onAllNodesWithText("Backend: GPU").fetchSemanticsNodes().isNotEmpty()
+                fakeEngine.activeBackend != null
             }
 
-            if (!isExpanded) {
-                composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
-                advanceComposeFramesOnly(totalMs = 64L)
-            }
-            composeRule.onNodeWithTag("chat_agent_mode_switch").performClick()
+            composeRule.onNodeWithTag("chat_agent_chip").performClick()
             advanceComposeFramesOnly(totalMs = 64L)
-            if (!isExpanded) {
-                composeRule.onNodeWithTag("chat_toggle_config_button").performClick()
-                advanceComposeFramesOnly(totalMs = 64L)
-            }
 
             composeRule.onNodeWithTag("chat_composer_input").performTextInput("Inspect and patch src/App.kt")
             composeRule.onNodeWithTag("chat_send_button").performClick()
