@@ -125,6 +125,8 @@ The GitHub Actions workflow [`.github/workflows/release-debug-apk.yml`](../.gith
 - `cinchrt-<tag-or-sha>-debug.apk`
 - `cinchrt-<tag-or-sha>-debug.apk.sha256`
 
+When triggered for a semver-like release tag (`vMAJOR.MINOR.PATCH`), the workflow sets the APK's Android `versionName` to the tag without its leading `v` and derives `versionCode = MAJOR * 1000000 + MINOR * 1000 + PATCH` (for example `v0.8.1` becomes `versionName = 0.8.1`, `versionCode = 8001`). It passes these via `-Pcinchrt.androidVersionName=...` and `-Pcinchrt.androidVersionCode=...`; local builds default to `0.1.0` / `1`.
+
 Before installing a downloaded artifact, verify its SHA-256 checksum:
 
 ```bash
