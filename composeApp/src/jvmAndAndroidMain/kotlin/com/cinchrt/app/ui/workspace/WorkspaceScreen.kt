@@ -3,6 +3,7 @@ package com.cinchrt.app.ui.workspace
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,20 +23,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -43,11 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -66,7 +55,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,11 +73,8 @@ import com.cinchrt.app.ui.platform.LocalPlatformUiActions
 import com.cinchrt.app.workspace.CommandHistoryEntry
 import com.cinchrt.app.workspace.TermuxBridgeConstants
 import com.cinchrt.shared.execution.CommandExecutionResult
-import com.cinchrt.shared.execution.TermuxEnvironmentStatus
-import com.cinchrt.shared.execution.TermuxReadinessStatus
 import com.cinchrt.shared.git.GitStatusSnapshot
 import com.cinchrt.shared.tools.ToolExecutionResult
-import com.cinchrt.shared.workspace.WorkspaceBacking
 import com.cinchrt.shared.workspace.WorkspaceFileEntry
 import com.cinchrt.shared.workspace.WorkspaceRecord
 
@@ -106,6 +91,7 @@ fun WorkspaceScreen(
     val platformUiActions = LocalPlatformUiActions.current
     val supportsTermuxSetup = platformUiActions.supportsTermuxSetup
 
+    var showManageSheet by rememberSaveable { mutableStateOf(false) }
     var showCloneDialog by rememberSaveable { mutableStateOf(false) }
     var showGitPatDialog by rememberSaveable { mutableStateOf(false) }
     var showCommitDialog by rememberSaveable { mutableStateOf(false) }
@@ -120,6 +106,7 @@ fun WorkspaceScreen(
     val launchOpenFolderPicker = platformUiActions.rememberDirectoryPicker { folderRef, displayName ->
         if (folderRef != null) {
             viewModel.openSafFolder(folderRef, displayName)
+            showManageSheet = false
         }
     }
 
@@ -136,6 +123,7 @@ fun WorkspaceScreen(
             onClone = { url, name, usePat ->
                 viewModel.cloneRepository(repoUrl = url, repoName = name, usePat = usePat)
                 showCloneDialog = false
+                showManageSheet = false
             },
             onDismiss = { showCloneDialog = false },
         )
@@ -207,73 +195,173 @@ fun WorkspaceScreen(
         launchRunCommandPermission(TermuxBridgeConstants.PERMISSION_RUN_COMMAND)
     }
 
+    val onRefreshWorkspace: () -> Unit = {
+        viewModel.loadFiles()
+        if (!uiState.activeWorkspace?.termuxPath.isNullOrBlank()) {
+            viewModel.refreshGitStatus()
+        }
+        if (supportsTermuxSetup) {
+            viewModel.refreshTermuxHealth()
+        }
+    }
+
     if (isExpanded) {
-        Row(
+        Column(
             modifier = modifier
                 .fillMaxSize()
-                .testTag("workspace_expanded_layout")
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .testTag("workspace_expanded_layout"),
         ) {
-            LazyColumn(
+            WorkspaceSlimToolbar(
+                uiState = uiState,
+                onSelectWorkspace = viewModel::selectWorkspace,
+                onOpenManageSheet = { showManageSheet = true },
+                onOpenToolsModal = onOpenToolsModal,
+                onRefreshWorkspace = onRefreshWorkspace,
+            )
+            InspectorTabRow(
+                selectedTab = uiState.selectedInspectorTab,
+                onSelectTab = viewModel::selectInspectorTab,
+            )
+            Row(
                 modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item {
+                Column(
+                    modifier = Modifier
+                        .weight(0.38f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!uiState.statusMessage.isNullOrBlank() || !uiState.errorMessage.isNullOrBlank()) {
+                        WorkspaceStatusBanners(
+                            statusMessage = uiState.statusMessage,
+                            errorMessage = uiState.errorMessage,
+                            onDismiss = viewModel::clearMessages,
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        if (uiState.selectedInspectorTab == WorkspaceInspectorTab.EDITOR) {
+                            item(key = "workspace_files") {
+                                WorkspaceFilesCard(
+                                    uiState = uiState,
+                                    selectedPath = uiState.editorState.activeTabPath,
+                                    onRefreshFiles = { viewModel.loadFiles() },
+                                    onNavigateUp = viewModel::navigateUpDirectory,
+                                    onOpenDirectory = { path -> viewModel.loadFiles(path) },
+                                    onFileClick = { path ->
+                                        viewModel.openFileInEditor(path, switchToEditorTab = true)
+                                    },
+                                    onNewFileClick = { showNewFileDialog = true },
+                                )
+                            }
+                        }
+                        item(key = "git_workflow") {
+                            GitWorkflowCard(
+                                activeWorkspace = uiState.activeWorkspace,
+                                supportsTermuxSetup = supportsTermuxSetup,
+                                isGitBusy = uiState.isGitBusy,
+                                gitStatus = uiState.gitStatus,
+                                gitDiffOutput = uiState.gitDiffOutput,
+                                gitDiffStaged = uiState.gitDiffStaged,
+                                onRefreshStatus = viewModel::refreshGitStatus,
+                                onLoadDiff = viewModel::loadGitDiff,
+                                onOpenBranchDialog = { showBranchDialog = true },
+                                onOpenCommitDialog = { showCommitDialog = true },
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(0.62f)
+                        .fillMaxHeight(),
+                ) {
+                    if (uiState.selectedInspectorTab == WorkspaceInspectorTab.EDITOR) {
+                        InspectorTabBody(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            isExpanded = true,
+                            onNewFileClick = { showNewFileDialog = true },
+                            onAskChatFromEditor = onAskChatFromEditor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            InspectorTabBody(
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                isExpanded = true,
+                                onNewFileClick = { showNewFileDialog = true },
+                                onAskChatFromEditor = onAskChatFromEditor,
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        Column(modifier = modifier.fillMaxSize()) {
+            WorkspaceSlimToolbar(
+                uiState = uiState,
+                onSelectWorkspace = viewModel::selectWorkspace,
+                onOpenManageSheet = { showManageSheet = true },
+                onOpenToolsModal = onOpenToolsModal,
+                onRefreshWorkspace = onRefreshWorkspace,
+            )
+            InspectorTabRow(
+                selectedTab = uiState.selectedInspectorTab,
+                onSelectTab = viewModel::selectInspectorTab,
+            )
+            if (!uiState.statusMessage.isNullOrBlank() || !uiState.errorMessage.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                ) {
                     WorkspaceStatusBanners(
                         statusMessage = uiState.statusMessage,
                         errorMessage = uiState.errorMessage,
                         onDismiss = viewModel::clearMessages,
                     )
                 }
-                if (supportsTermuxSetup) {
-                    item {
-                        TermuxHealthBannerCard(
-                            status = uiState.termuxStatus,
-                            isChecking = uiState.isCheckingTermux,
-                            setupCommandCopied = setupCommandCopied,
-                            onRefresh = viewModel::refreshTermuxHealth,
-                            onVerifyBridge = viewModel::verifyTermuxBridge,
-                            onGrantPermission = onGrantRunCommandPermission,
-                            onCopySetupCommand = onCopySetupCommand,
-                        )
-                    }
-                }
-                item {
-                    WorkspaceSelectorAndActionsCard(
-                        workspaces = uiState.workspaces,
-                        activeWorkspace = uiState.activeWorkspace,
-                        hasGitToken = uiState.hasGitToken,
-                        isCloning = uiState.isCloning,
-                        supportsTermuxSetup = supportsTermuxSetup,
-                        onSelectWorkspace = viewModel::selectWorkspace,
-                        onRemoveWorkspace = viewModel::removeWorkspace,
-                        onOpenSafFolder = launchOpenFolderPicker,
-                        onLinkSafFolder = launchLinkFolderPicker,
-                        onOpenCloneDialog = { showCloneDialog = true },
-                        onOpenGitPatDialog = { showGitPatDialog = true },
-                        onOpenToolsModal = onOpenToolsModal,
+            }
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .testTag("workspace_compact_layout"),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "inspector_body") {
+                    InspectorTabBody(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        isExpanded = false,
+                        onNewFileClick = { showNewFileDialog = true },
+                        onAskChatFromEditor = onAskChatFromEditor,
                     )
                 }
-                if (uiState.selectedInspectorTab == WorkspaceInspectorTab.EDITOR) {
-                    item {
-                        WorkspaceFilesCard(
-                            uiState = uiState,
-                            selectedPath = uiState.editorState.activeTabPath,
-                            onRefreshFiles = { viewModel.loadFiles() },
-                            onNavigateUp = viewModel::navigateUpDirectory,
-                            onOpenDirectory = { path -> viewModel.loadFiles(path) },
-                            onFileClick = { path ->
-                                viewModel.openFileInEditor(path, switchToEditorTab = true)
-                            },
-                            onNewFileClick = { showNewFileDialog = true },
-                        )
-                    }
-                }
-                item {
+                item(key = "git_workflow") {
                     GitWorkflowCard(
                         activeWorkspace = uiState.activeWorkspace,
                         supportsTermuxSetup = supportsTermuxSetup,
@@ -288,519 +376,28 @@ fun WorkspaceScreen(
                     )
                 }
             }
-
-            Column(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                InspectorTabRow(
-                    selectedTab = uiState.selectedInspectorTab,
-                    onSelectTab = viewModel::selectInspectorTab,
-                )
-                if (uiState.selectedInspectorTab == WorkspaceInspectorTab.EDITOR) {
-                    InspectorTabBody(
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        isExpanded = true,
-                        onNewFileClick = { showNewFileDialog = true },
-                        onAskChatFromEditor = onAskChatFromEditor,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        InspectorTabBody(
-                            uiState = uiState,
-                            viewModel = viewModel,
-                            isExpanded = true,
-                            onNewFileClick = { showNewFileDialog = true },
-                            onAskChatFromEditor = onAskChatFromEditor,
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
-                }
-            }
-        }
-    } else {
-        LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("workspace_compact_layout"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                WorkspaceStatusBanners(
-                    statusMessage = uiState.statusMessage,
-                    errorMessage = uiState.errorMessage,
-                    onDismiss = viewModel::clearMessages,
-                )
-            }
-            if (supportsTermuxSetup) {
-                item {
-                    TermuxHealthBannerCard(
-                        status = uiState.termuxStatus,
-                        isChecking = uiState.isCheckingTermux,
-                        setupCommandCopied = setupCommandCopied,
-                        onRefresh = viewModel::refreshTermuxHealth,
-                        onVerifyBridge = viewModel::verifyTermuxBridge,
-                        onGrantPermission = onGrantRunCommandPermission,
-                        onCopySetupCommand = onCopySetupCommand,
-                    )
-                }
-            }
-            item {
-                WorkspaceSelectorAndActionsCard(
-                    workspaces = uiState.workspaces,
-                    activeWorkspace = uiState.activeWorkspace,
-                    hasGitToken = uiState.hasGitToken,
-                    isCloning = uiState.isCloning,
-                    supportsTermuxSetup = supportsTermuxSetup,
-                    onSelectWorkspace = viewModel::selectWorkspace,
-                    onRemoveWorkspace = viewModel::removeWorkspace,
-                    onOpenSafFolder = launchOpenFolderPicker,
-                    onLinkSafFolder = launchLinkFolderPicker,
-                    onOpenCloneDialog = { showCloneDialog = true },
-                    onOpenGitPatDialog = { showGitPatDialog = true },
-                    onOpenToolsModal = onOpenToolsModal,
-                )
-            }
-            item {
-                GitWorkflowCard(
-                    activeWorkspace = uiState.activeWorkspace,
-                    supportsTermuxSetup = supportsTermuxSetup,
-                    isGitBusy = uiState.isGitBusy,
-                    gitStatus = uiState.gitStatus,
-                    gitDiffOutput = uiState.gitDiffOutput,
-                    gitDiffStaged = uiState.gitDiffStaged,
-                    onRefreshStatus = viewModel::refreshGitStatus,
-                    onLoadDiff = viewModel::loadGitDiff,
-                    onOpenBranchDialog = { showBranchDialog = true },
-                    onOpenCommitDialog = { showCommitDialog = true },
-                )
-            }
-            item {
-                InspectorTabRow(
-                    selectedTab = uiState.selectedInspectorTab,
-                    onSelectTab = viewModel::selectInspectorTab,
-                )
-            }
-            item {
-                InspectorTabBody(
-                    uiState = uiState,
-                    viewModel = viewModel,
-                    isExpanded = false,
-                    onNewFileClick = { showNewFileDialog = true },
-                    onAskChatFromEditor = onAskChatFromEditor,
-                )
-            }
         }
     }
-}
 
-@Composable
-private fun WorkspaceStatusBanners(
-    statusMessage: String?,
-    errorMessage: String?,
-    onDismiss: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!statusMessage.isNullOrBlank()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = statusMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onDismiss) {
-                        Text("Dismiss")
-                    }
-                }
-            }
-        }
-        if (!errorMessage.isNullOrBlank()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text("Dismiss")
-                    }
-                }
-            }
-        }
+    if (showManageSheet) {
+        WorkspaceManageSheet(
+            uiState = uiState,
+            supportsTermuxSetup = supportsTermuxSetup,
+            setupCommandCopied = setupCommandCopied,
+            onDismiss = { showManageSheet = false },
+            onClearMessages = viewModel::clearMessages,
+            onRefreshTermux = viewModel::refreshTermuxHealth,
+            onVerifyTermuxBridge = viewModel::verifyTermuxBridge,
+            onGrantTermuxPermission = onGrantRunCommandPermission,
+            onCopyTermuxSetupCommand = onCopySetupCommand,
+            onSelectWorkspace = viewModel::selectWorkspace,
+            onRemoveWorkspace = viewModel::removeWorkspace,
+            onOpenSafFolder = launchOpenFolderPicker,
+            onLinkSafFolder = launchLinkFolderPicker,
+            onOpenCloneDialog = { showCloneDialog = true },
+            onOpenGitPatDialog = { showGitPatDialog = true },
+        )
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TermuxHealthBannerCard(
-    status: TermuxEnvironmentStatus?,
-    isChecking: Boolean,
-    setupCommandCopied: Boolean,
-    onRefresh: () -> Unit,
-    onVerifyBridge: () -> Unit,
-    onGrantPermission: () -> Unit,
-    onCopySetupCommand: () -> Unit,
-) {
-    val readiness = status?.status
-    val containerColor = when (readiness) {
-        TermuxReadinessStatus.READY -> MaterialTheme.colorScheme.secondaryContainer
-        TermuxReadinessStatus.TERMUX_NOT_INSTALLED,
-        TermuxReadinessStatus.PERMISSION_DENIED,
-        TermuxReadinessStatus.EXTERNAL_APPS_DISABLED -> MaterialTheme.colorScheme.tertiaryContainer
-        null -> MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = when (readiness) {
-        TermuxReadinessStatus.READY -> MaterialTheme.colorScheme.onSecondaryContainer
-        TermuxReadinessStatus.TERMUX_NOT_INSTALLED,
-        TermuxReadinessStatus.PERMISSION_DENIED,
-        TermuxReadinessStatus.EXTERNAL_APPS_DISABLED -> MaterialTheme.colorScheme.onTertiaryContainer
-        null -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("workspace_health_banner"),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = if (readiness == TermuxReadinessStatus.READY) {
-                            Icons.Outlined.CheckCircle
-                        } else {
-                            Icons.Outlined.WarningAmber
-                        },
-                        contentDescription = null,
-                        tint = contentColor,
-                    )
-                    Text(
-                        text = when (readiness) {
-                            TermuxReadinessStatus.READY ->
-                                if (status.externalAppsConfirmed) "Termux Bridge Verified" else "Termux Bridge Ready"
-                            TermuxReadinessStatus.TERMUX_NOT_INSTALLED -> "Termux Not Installed"
-                            TermuxReadinessStatus.PERMISSION_DENIED -> "RUN_COMMAND Permission Required"
-                            TermuxReadinessStatus.EXTERNAL_APPS_DISABLED -> "External Apps Disabled in Termux"
-                            null -> "Checking Termux Bridge..."
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor,
-                    )
-                }
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Refresh Termux status",
-                        tint = contentColor,
-                    )
-                }
-            }
-
-            if (isChecking) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            if (status != null) {
-                Text(
-                    text = status.diagnosticMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentColor,
-                )
-            }
-
-            if (readiness == TermuxReadinessStatus.EXTERNAL_APPS_DISABLED) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        text = TermuxBridgeConstants.ALLOW_EXTERNAL_APPS_SETUP_COMMAND,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(10.dp),
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (readiness == TermuxReadinessStatus.PERMISSION_DENIED) {
-                    Button(
-                        onClick = onGrantPermission,
-                        modifier = Modifier.testTag("workspace_grant_permission_button"),
-                    ) {
-                        Text("Grant Permission")
-                    }
-                }
-                if (readiness == TermuxReadinessStatus.EXTERNAL_APPS_DISABLED) {
-                    Button(
-                        onClick = onCopySetupCommand,
-                        modifier = Modifier.testTag("workspace_copy_setup_button"),
-                    ) {
-                        Icon(Icons.Outlined.ContentCopy, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (setupCommandCopied) "Copied Setup Command" else "Copy Setup Command")
-                    }
-                }
-                if (readiness == TermuxReadinessStatus.READY ||
-                    readiness == TermuxReadinessStatus.EXTERNAL_APPS_DISABLED
-                ) {
-                    FilledTonalButton(
-                        onClick = onVerifyBridge,
-                        enabled = !isChecking,
-                        modifier = Modifier.testTag("workspace_verify_termux_button"),
-                    ) {
-                        Text("Verify Bridge")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun WorkspaceSelectorAndActionsCard(
-    workspaces: List<WorkspaceRecord>,
-    activeWorkspace: WorkspaceRecord?,
-    hasGitToken: Boolean,
-    isCloning: Boolean,
-    supportsTermuxSetup: Boolean,
-    onSelectWorkspace: (String) -> Unit,
-    onRemoveWorkspace: (String) -> Unit,
-    onOpenSafFolder: () -> Unit,
-    onLinkSafFolder: () -> Unit,
-    onOpenCloneDialog: () -> Unit,
-    onOpenGitPatDialog: () -> Unit,
-    onOpenToolsModal: () -> Unit,
-) {
-    var selectorExpanded by remember { mutableStateOf(false) }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = "Workspaces (${workspaces.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = onOpenSafFolder,
-                    modifier = Modifier.testTag("workspace_open_saf_button"),
-                ) {
-                    Icon(Icons.Outlined.FolderOpen, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (supportsTermuxSetup) "Open Local Folder (SAF)" else "Open Local Folder")
-                }
-                FilledTonalButton(
-                    onClick = onOpenCloneDialog,
-                    enabled = !isCloning,
-                    modifier = Modifier.testTag("workspace_clone_repo_button"),
-                ) {
-                    Text(if (isCloning) "Cloning..." else "Clone Git Repo")
-                }
-                OutlinedButton(
-                    onClick = onOpenGitPatDialog,
-                    modifier = Modifier.testTag("workspace_git_pat_button"),
-                ) {
-                    Icon(Icons.Outlined.Key, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (hasGitToken) "Git PAT Saved" else "Git PAT")
-                }
-                OutlinedButton(
-                    onClick = onOpenToolsModal,
-                    modifier = Modifier.testTag("workspace_open_tools_button"),
-                ) {
-                    Icon(Icons.Outlined.Build, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Tools & MCP")
-                }
-            }
-
-            if (isCloning) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            if (activeWorkspace == null) {
-                Text(
-                    text = if (supportsTermuxSetup) {
-                        "No active workspace. Open a device folder via SAF or clone a Git repository into Termux."
-                    } else {
-                        "No active workspace. Open a local folder or clone a Git repository."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                val backingLabel = workspaceBackingLabel(activeWorkspace.backing, supportsTermuxSetup)
-                ExposedDropdownMenuBox(
-                    expanded = selectorExpanded,
-                    onExpandedChange = { selectorExpanded = it },
-                ) {
-                    OutlinedTextField(
-                        value = "${activeWorkspace.displayName} ($backingLabel)",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Active Workspace") },
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = selectorExpanded)
-                        },
-                        modifier = Modifier
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth(),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = selectorExpanded,
-                        onDismissRequest = { selectorExpanded = false },
-                    ) {
-                        workspaces.forEach { ws ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(ws.displayName, fontWeight = FontWeight.Medium)
-                                        Text(
-                                            text = ws.termuxPath ?: ws.safTreeUri.orEmpty(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    selectorExpanded = false
-                                    onSelectWorkspace(ws.id)
-                                },
-                            )
-                        }
-                    }
-                }
-
-                val locationText = activeWorkspace.termuxPath ?: activeWorkspace.safTreeUri.orEmpty()
-                Text(
-                    text = locationText,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(backingLabel) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    )
-                    if (supportsTermuxSetup &&
-                        activeWorkspace.backing == WorkspaceBacking.TERMUX_POSIX &&
-                        activeWorkspace.safTreeUri == null
-                    ) {
-                        OutlinedButton(
-                            onClick = onLinkSafFolder,
-                            modifier = Modifier.testTag("workspace_link_saf_button"),
-                        ) {
-                            Text("Link SAF Tree")
-                        }
-                    }
-                    TextButton(
-                        onClick = { onRemoveWorkspace(activeWorkspace.id) },
-                        modifier = Modifier.testTag("workspace_remove_button"),
-                    ) {
-                        Icon(Icons.Outlined.Delete, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Remove")
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun workspaceBackingLabel(
-    backing: WorkspaceBacking,
-    supportsTermuxSetup: Boolean,
-): String = if (!supportsTermuxSetup && backing == WorkspaceBacking.TERMUX_POSIX) {
-    "Local Folder"
-} else {
-    backing.name
 }
 
 @OptIn(ExperimentalLayoutApi::class)

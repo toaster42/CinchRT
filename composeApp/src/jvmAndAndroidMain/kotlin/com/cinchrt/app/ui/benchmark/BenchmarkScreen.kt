@@ -1,6 +1,8 @@
 package com.cinchrt.app.ui.benchmark
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,47 +14,38 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,9 +53,10 @@ import com.cinchrt.app.ui.models.HighRamConfirmationDialog
 import com.cinchrt.app.ui.platform.LocalPlatformUiActions
 import com.cinchrt.shared.benchmark.BenchmarkReport
 import com.cinchrt.shared.benchmark.BenchmarkStatus
-import com.cinchrt.shared.model.HardwareBackend
+import com.cinchrt.shared.model.InstalledModelRecord
 import com.cinchrt.shared.model.ModelPathSanitizer
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @Composable
 fun BenchmarkScreen(
@@ -75,6 +69,7 @@ fun BenchmarkScreen(
     val coroutineScope = rememberCoroutineScope()
     // Persist runId across configuration changes (e.g. Pixel Fold fold/unfold while SAF picker is open).
     var pendingSafExportRunId by rememberSaveable { mutableStateOf<String?>(null) }
+    var controlsOpen by rememberSaveable { mutableStateOf(false) }
 
     uiState.pendingHighRamModel?.let { model ->
         val estimatedMb = model.estimatedRamMb
@@ -118,10 +113,14 @@ fun BenchmarkScreen(
                 onSuccess = { exportFile ->
                     viewModel.reportSharePrepared(exportFile.name)
                     if (platformUiActions.supportsBenchmarkShare) {
+                        val displayName = resolveModelDisplayName(
+                            modelId = report.modelId,
+                            installedModels = viewModel.uiState.value.installedModels,
+                        )
                         platformUiActions.shareFile(
                             filePath = exportFile.absolutePath,
                             mimeType = "application/json",
-                            subject = "CinchRT Benchmark ${report.modelId} (${report.requestedBackend.name})",
+                            subject = "CinchRT Benchmark $displayName (${report.requestedBackend.name})",
                             chooserTitle = "Share Benchmark JSON",
                         ).onFailure { err ->
                             viewModel.reportExportFailure(
@@ -154,319 +153,189 @@ fun BenchmarkScreen(
         Row(
             modifier = modifier
                 .fillMaxSize()
-                .testTag("benchmark_expanded_layout")
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .testTag("benchmark_expanded_layout"),
         ) {
-            LazyColumn(
+            Column(
                 modifier = Modifier
-                    .weight(0.42f)
+                    .weight(1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                item {
-                    BenchmarkRunnerControlsCard(
-                        uiState = uiState,
-                        onSelectModel = viewModel::selectModel,
-                        onSelectBackend = viewModel::selectStrictBackend,
-                        onToggleToolProbes = viewModel::setIncludeToolCallProbes,
-                        onRunBenchmark = viewModel::runBenchmark,
-                    )
-                }
-                item {
-                    BenchmarkStatusBanners(
-                        statusMessage = uiState.statusMessage,
-                        errorMessage = uiState.errorMessage,
-                    )
-                }
-                uiState.latestReport?.let { report ->
-                    item {
-                        LatestReportCard(
-                            report = report,
-                            onShareJson = { onShareReport(report) },
-                            onSaveJsonSaf = { onSaveReportSaf(report) },
+                BenchmarkSlimToolbar(
+                    uiState = uiState,
+                    controlsOpen = controlsOpen,
+                    onToggleControls = { controlsOpen = !controlsOpen },
+                )
+                if (!uiState.statusMessage.isNullOrBlank() || !uiState.errorMessage.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        BenchmarkStatusBanners(
+                            statusMessage = uiState.statusMessage,
+                            errorMessage = uiState.errorMessage,
+                            modifier = Modifier.widthIn(max = 960.dp),
                         )
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    BenchmarkResultsList(
+                        uiState = uiState,
+                        onInspectReport = viewModel::selectLatestReport,
+                        onSelectLeft = viewModel::selectLeftCompareRun,
+                        onSelectRight = viewModel::selectRightCompareRun,
+                        onShareReport = onShareReport,
+                        onSaveReportSaf = onSaveReportSaf,
+                        onDeleteRun = viewModel::deleteRun,
+                        modifier = Modifier
+                            .widthIn(max = 960.dp)
+                            .fillMaxWidth()
+                            .fillMaxHeight(),
+                    )
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                item {
-                    SideBySideComparisonCard(
-                        leftReport = uiState.compareLeftReport,
-                        rightReport = uiState.compareRightReport,
-                        historyReports = uiState.historyReports,
-                        onSelectLeft = viewModel::selectLeftCompareRun,
-                        onSelectRight = viewModel::selectRightCompareRun,
-                    )
-                }
-                item {
-                    Text(
-                        text = "Historical Runs (${uiState.historyReports.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                if (uiState.historyReports.isEmpty()) {
-                    item { EmptyHistoryCard() }
-                } else {
-                    items(uiState.historyReports, key = { it.runId }) { report ->
-                        HistoricalRunCard(
-                            report = report,
-                            isLeftSelected = report.runId == uiState.compareLeftRunId,
-                            isRightSelected = report.runId == uiState.compareRightRunId,
-                            onInspect = { viewModel.selectLatestReport(report) },
-                            onSelectLeft = { viewModel.selectLeftCompareRun(report.runId) },
-                            onSelectRight = { viewModel.selectRightCompareRun(report.runId) },
-                            onShareJson = { onShareReport(report) },
-                            onSaveJsonSaf = { onSaveReportSaf(report) },
-                            onDelete = { viewModel.deleteRun(report.runId) },
-                        )
-                    }
-                }
-            }
-        }
-    } else {
-        LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("benchmark_compact_layout"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                BenchmarkRunnerControlsCard(
+            if (controlsOpen) {
+                BenchmarkControlsDrawer(
                     uiState = uiState,
                     onSelectModel = viewModel::selectModel,
                     onSelectBackend = viewModel::selectStrictBackend,
                     onToggleToolProbes = viewModel::setIncludeToolCallProbes,
                     onRunBenchmark = viewModel::runBenchmark,
+                    onClose = { controlsOpen = false },
                 )
-            }
-            item {
-                BenchmarkStatusBanners(
-                    statusMessage = uiState.statusMessage,
-                    errorMessage = uiState.errorMessage,
-                )
-            }
-            uiState.latestReport?.let { report ->
-                item {
-                    LatestReportCard(
-                        report = report,
-                        onShareJson = { onShareReport(report) },
-                        onSaveJsonSaf = { onSaveReportSaf(report) },
-                    )
-                }
-            }
-            item {
-                SideBySideComparisonCard(
-                    leftReport = uiState.compareLeftReport,
-                    rightReport = uiState.compareRightReport,
-                    historyReports = uiState.historyReports,
-                    onSelectLeft = viewModel::selectLeftCompareRun,
-                    onSelectRight = viewModel::selectRightCompareRun,
-                )
-            }
-            item {
-                Text(
-                    text = "Historical Runs (${uiState.historyReports.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            if (uiState.historyReports.isEmpty()) {
-                item { EmptyHistoryCard() }
-            } else {
-                items(uiState.historyReports, key = { it.runId }) { report ->
-                    HistoricalRunCard(
-                        report = report,
-                        isLeftSelected = report.runId == uiState.compareLeftRunId,
-                        isRightSelected = report.runId == uiState.compareRightRunId,
-                        onInspect = { viewModel.selectLatestReport(report) },
-                        onSelectLeft = { viewModel.selectLeftCompareRun(report.runId) },
-                        onSelectRight = { viewModel.selectRightCompareRun(report.runId) },
-                        onShareJson = { onShareReport(report) },
-                        onSaveJsonSaf = { onSaveReportSaf(report) },
-                        onDelete = { viewModel.deleteRun(report.runId) },
-                    )
-                }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun BenchmarkRunnerControlsCard(
-    uiState: BenchmarkUiState,
-    onSelectModel: (String) -> Unit,
-    onSelectBackend: (HardwareBackend) -> Unit,
-    onToggleToolProbes: (Boolean) -> Unit,
-    onRunBenchmark: () -> Unit,
-) {
-    var modelMenuExpanded by remember { mutableStateOf(false) }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = "Hardware Benchmark Runner",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+    } else {
+        Column(modifier = modifier.fillMaxSize()) {
+            BenchmarkSlimToolbar(
+                uiState = uiState,
+                controlsOpen = controlsOpen,
+                onToggleControls = { controlsOpen = !controlsOpen },
             )
-
-            ExposedDropdownMenuBox(
-                expanded = modelMenuExpanded,
-                onExpandedChange = { modelMenuExpanded = !modelMenuExpanded },
-            ) {
-                OutlinedTextField(
-                    value = uiState.selectedModel?.displayName ?: "No installed models",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Target Model") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuExpanded) },
+            if (!uiState.statusMessage.isNullOrBlank() || !uiState.errorMessage.isNullOrBlank()) {
+                Box(
                     modifier = Modifier
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
-                )
-                ExposedDropdownMenu(
-                    expanded = modelMenuExpanded,
-                    onDismissRequest = { modelMenuExpanded = false },
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
                 ) {
-                    uiState.installedModels.forEach { model ->
-                        DropdownMenuItem(
-                            text = { Text(model.displayName) },
-                            onClick = {
-                                onSelectModel(model.id)
-                                modelMenuExpanded = false
-                            },
-                        )
-                    }
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Strict Backend Pinning (no silent downgrade)",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    HardwareBackend.entries.forEach { backend ->
-                        FilterChip(
-                            selected = uiState.selectedBackend == backend,
-                            onClick = { onSelectBackend(backend) },
-                            label = { Text(backend.name) },
-                            modifier = Modifier.testTag("benchmark_backend_${backend.name}"),
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Include Dry-Run Tool-Call Probe",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "Scores read_file, apply_patch, run_command JSON conformance without execution.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    BenchmarkStatusBanners(
+                        statusMessage = uiState.statusMessage,
+                        errorMessage = uiState.errorMessage,
                     )
                 }
-                Switch(
-                    checked = uiState.includeToolCallProbes,
-                    onCheckedChange = onToggleToolProbes,
-                    modifier = Modifier.testTag("benchmark_probe_switch"),
-                )
             }
-
-            Button(
-                onClick = onRunBenchmark,
-                enabled = uiState.selectedModel != null && !uiState.isRunning,
+            BenchmarkResultsList(
+                uiState = uiState,
+                onInspectReport = viewModel::selectLatestReport,
+                onSelectLeft = viewModel::selectLeftCompareRun,
+                onSelectRight = viewModel::selectRightCompareRun,
+                onShareReport = onShareReport,
+                onSaveReportSaf = onSaveReportSaf,
+                onDeleteRun = viewModel::deleteRun,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("run_benchmark_button"),
-            ) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    if (uiState.isRunning) {
-                        "Running Strict ${uiState.selectedBackend.name} Benchmark…"
-                    } else {
-                        "Run Performance Benchmark"
-                    },
-                )
-            }
+                    .weight(1f)
+                    .testTag("benchmark_compact_layout"),
+            )
+        }
 
-            if (uiState.isRunning) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
+        if (controlsOpen) {
+            BenchmarkControlsModalSheet(
+                uiState = uiState,
+                onSelectModel = viewModel::selectModel,
+                onSelectBackend = viewModel::selectStrictBackend,
+                onToggleToolProbes = viewModel::setIncludeToolCallProbes,
+                onRunBenchmark = viewModel::runBenchmark,
+                onDismiss = { controlsOpen = false },
+            )
         }
     }
 }
 
 @Composable
-private fun BenchmarkStatusBanners(
-    statusMessage: String?,
-    errorMessage: String?,
+private fun BenchmarkResultsList(
+    uiState: BenchmarkUiState,
+    onInspectReport: (BenchmarkReport) -> Unit,
+    onSelectLeft: (String) -> Unit,
+    onSelectRight: (String) -> Unit,
+    onShareReport: (BenchmarkReport) -> Unit,
+    onSaveReportSaf: (BenchmarkReport) -> Unit,
+    onDeleteRun: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!statusMessage.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = statusMessage,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(10.dp),
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        uiState.latestReport?.let { report ->
+            item(key = "latest_report_${report.runId}") {
+                LatestReportCard(
+                    report = report,
+                    installedModels = uiState.installedModels,
+                    onShareJson = { onShareReport(report) },
+                    onSaveJsonSaf = { onSaveReportSaf(report) },
                 )
             }
         }
-        if (!errorMessage.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = errorMessage,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(10.dp),
+        item(key = "comparison_card") {
+            SideBySideComparisonCard(
+                leftReport = uiState.compareLeftReport,
+                rightReport = uiState.compareRightReport,
+                historyReports = uiState.historyReports,
+                installedModels = uiState.installedModels,
+                onSelectLeft = onSelectLeft,
+                onSelectRight = onSelectRight,
+            )
+        }
+        item(key = "historical_runs_header") {
+            Text(
+                text = "Historical Runs (${uiState.historyReports.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        if (uiState.historyReports.isEmpty()) {
+            item(key = "empty_history") { EmptyHistoryCard() }
+        } else {
+            items(uiState.historyReports, key = { it.runId }) { report ->
+                HistoricalRunCard(
+                    report = report,
+                    installedModels = uiState.installedModels,
+                    isLeftSelected = report.runId == uiState.compareLeftRunId,
+                    isRightSelected = report.runId == uiState.compareRightRunId,
+                    onInspect = { onInspectReport(report) },
+                    onSelectLeft = { onSelectLeft(report.runId) },
+                    onSelectRight = { onSelectRight(report.runId) },
+                    onShareJson = { onShareReport(report) },
+                    onSaveJsonSaf = { onSaveReportSaf(report) },
+                    onDelete = { onDeleteRun(report.runId) },
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private data class BenchmarkKpiItem(
+    val label: String,
+    val value: String,
+)
+
 @Composable
 private fun LatestReportCard(
     report: BenchmarkReport,
+    installedModels: List<InstalledModelRecord>,
     onShareJson: () -> Unit,
     onSaveJsonSaf: () -> Unit,
 ) {
+    val displayName = resolveModelDisplayName(report.modelId, installedModels)
     if (report.status != BenchmarkStatus.PASSED) {
         Card(
             modifier = Modifier
@@ -495,6 +364,11 @@ private fun LatestReportCard(
                     )
                 }
                 Text(
+                    text = "$displayName · Run ${report.runId}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
                     text = "Strict backend pinning prevented silent fallback to another delegate.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -515,6 +389,10 @@ private fun LatestReportCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("benchmark_latest_report_card"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -527,16 +405,19 @@ private fun LatestReportCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Latest Result • ${report.modelId}",
+                        text = "Latest Result • $displayName",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Run ${report.runId} • Backend ${report.requestedBackend.name}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 AssistChip(
                     onClick = {},
                     label = { Text(report.status.name) },
@@ -548,26 +429,49 @@ private fun LatestReportCard(
             }
 
             if (summary != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    MetricBadge("Avg TTFT", "${"%.1f".format(summary.avgTtftMs)} ms")
-                    MetricBadge("Prefill", "${"%.1f".format(summary.avgPrefillTokensPerSec)} tok/s")
-                    MetricBadge("Decode", "${"%.1f".format(summary.avgDecodeTokensPerSec)} tok/s")
-                    MetricBadge("Peak RAM", "${summary.peakMemoryMb} MB")
-                    MetricBadge("Total", "${summary.totalDurationMs} ms")
+                val kpiItems = buildList {
+                    add(BenchmarkKpiItem("Avg TTFT", "${"%.1f".format(Locale.US, summary.avgTtftMs)} ms"))
+                    add(BenchmarkKpiItem("Prefill", "${"%.1f".format(Locale.US, summary.avgPrefillTokensPerSec)} tok/s"))
+                    add(BenchmarkKpiItem("Decode", "${"%.1f".format(Locale.US, summary.avgDecodeTokensPerSec)} tok/s"))
+                    add(BenchmarkKpiItem("Peak RAM", "${summary.peakMemoryMb} MB"))
+                    add(BenchmarkKpiItem("Total", "${summary.totalDurationMs} ms"))
                     if (summary.toolProbeTotalCount > 0) {
-                        MetricBadge(
-                            "Tool Probes",
-                            "${summary.toolProbePassedCount}/${summary.toolProbeTotalCount} passed",
+                        add(
+                            BenchmarkKpiItem(
+                                "Tool Probes",
+                                "${summary.toolProbePassedCount}/${summary.toolProbeTotalCount} passed",
+                            ),
                         )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("benchmark_kpi_grid"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    kpiItems.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowItems.forEach { kpi ->
+                                BenchmarkKpiCell(
+                                    label = kpi.label,
+                                    value = kpi.value,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
 
             if (report.toolCallProbes.isNotEmpty()) {
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     text = "Dry-Run Tool-Call Probes",
                     style = MaterialTheme.typography.labelLarge,
@@ -589,6 +493,39 @@ private fun LatestReportCard(
             }
 
             ExportButtonsRow(onShareJson = onShareJson, onSaveJsonSaf = onSaveJsonSaf)
+        }
+    }
+}
+
+@Composable
+private fun BenchmarkKpiCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -620,31 +557,11 @@ private fun ExportButtonsRow(
 }
 
 @Composable
-private fun MetricBadge(label: String, value: String) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.small,
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@Composable
 private fun SideBySideComparisonCard(
     leftReport: BenchmarkReport?,
     rightReport: BenchmarkReport?,
     historyReports: List<BenchmarkReport>,
+    installedModels: List<InstalledModelRecord>,
     onSelectLeft: (String) -> Unit,
     onSelectRight: (String) -> Unit,
 ) {
@@ -652,6 +569,10 @@ private fun SideBySideComparisonCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("benchmark_comparison_card"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -683,11 +604,13 @@ private fun SideBySideComparisonCard(
                 ComparisonColumn(
                     slotLabel = "Run A",
                     report = leftReport,
+                    displayName = resolveModelDisplayName(leftReport.modelId, installedModels),
                     modifier = Modifier.weight(1f),
                 )
                 ComparisonColumn(
                     slotLabel = "Run B",
                     report = rightReport,
+                    displayName = resolveModelDisplayName(rightReport.modelId, installedModels),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -699,12 +622,14 @@ private fun SideBySideComparisonCard(
 private fun ComparisonColumn(
     slotLabel: String,
     report: BenchmarkReport,
+    displayName: String,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
@@ -716,8 +641,9 @@ private fun ComparisonColumn(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = report.modelId,
+                text = displayName,
                 style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
@@ -726,26 +652,29 @@ private fun ComparisonColumn(
             )
             val summary = report.summary
             if (summary != null) {
-                Text(
-                    text = "TTFT: ${"%.1f".format(summary.avgTtftMs)} ms",
-                    style = MaterialTheme.typography.bodySmall,
+                val monoStyle = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
                 )
                 Text(
-                    text = "Prefill: ${"%.1f".format(summary.avgPrefillTokensPerSec)} tok/s",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "TTFT: ${"%.1f".format(Locale.US, summary.avgTtftMs)} ms",
+                    style = monoStyle,
                 )
                 Text(
-                    text = "Decode: ${"%.1f".format(summary.avgDecodeTokensPerSec)} tok/s",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Prefill: ${"%.1f".format(Locale.US, summary.avgPrefillTokensPerSec)} tok/s",
+                    style = monoStyle,
+                )
+                Text(
+                    text = "Decode: ${"%.1f".format(Locale.US, summary.avgDecodeTokensPerSec)} tok/s",
+                    style = monoStyle,
                 )
                 Text(
                     text = "Peak RAM: ${summary.peakMemoryMb} MB",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = monoStyle,
                 )
                 if (summary.toolProbeTotalCount > 0) {
                     Text(
                         text = "Tool Probes: ${summary.toolProbePassedCount}/${summary.toolProbeTotalCount}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = monoStyle,
                     )
                 }
             }
@@ -755,7 +684,13 @@ private fun ComparisonColumn(
 
 @Composable
 private fun EmptyHistoryCard() {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Text(
             text = "No saved benchmark runs yet.",
             style = MaterialTheme.typography.bodySmall,
@@ -769,6 +704,7 @@ private fun EmptyHistoryCard() {
 @Composable
 private fun HistoricalRunCard(
     report: BenchmarkReport,
+    installedModels: List<InstalledModelRecord>,
     isLeftSelected: Boolean,
     isRightSelected: Boolean,
     onInspect: () -> Unit,
@@ -778,7 +714,14 @@ private fun HistoricalRunCard(
     onSaveJsonSaf: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    val displayName = resolveModelDisplayName(report.modelId, installedModels)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -790,16 +733,18 @@ private fun HistoricalRunCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${report.modelId} • ${report.requestedBackend.name} (${report.status.name})",
+                        text = "$displayName • ${report.requestedBackend.name} (${report.status.name})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     val metricsLine = report.summary?.let { s ->
-                        "TTFT ${"%.1f".format(s.avgTtftMs)} ms • Decode ${"%.1f".format(s.avgDecodeTokensPerSec)} tok/s • Peak ${s.peakMemoryMb} MB"
+                        "TTFT ${"%.1f".format(Locale.US, s.avgTtftMs)} ms • Decode ${"%.1f".format(Locale.US, s.avgDecodeTokensPerSec)} tok/s • Peak ${s.peakMemoryMb} MB"
                     } ?: (report.failureDiagnostic ?: report.timestampUtc)
                     Text(
                         text = metricsLine,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

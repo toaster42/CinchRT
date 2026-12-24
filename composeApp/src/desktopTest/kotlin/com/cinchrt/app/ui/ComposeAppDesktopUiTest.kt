@@ -164,7 +164,17 @@ class ComposeAppDesktopUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("shell_expanded").assertIsDisplayed()
         composeRule.onNodeWithTag("models_expanded_layout").assertIsDisplayed()
-        composeRule.onNodeWithText("Device & Model Storage").assertIsDisplayed()
+        composeRule.onNodeWithTag("models_slim_toolbar").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Models")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertTrue(
+            composeRule.onAllNodesWithText("Device & Model Storage")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
         composeRule.onNodeWithText("Curated Coding Catalog").assertIsDisplayed()
 
         // Switch to Chat: global top bar hidden, slim toolbar shown, inspector collapsed by default
@@ -225,25 +235,55 @@ class ComposeAppDesktopUiTest {
         composeRule.onNodeWithTag("tools_modal_close_button").performClick()
         composeRule.waitForIdle()
 
-        // Switch to Benchmark
+        // Switch to Benchmark: global top bar hidden, slim toolbar shown, controls drawer closed by default
         composeRule.onNodeWithTag("nav_benchmark").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("benchmark_expanded_layout").assertIsDisplayed()
-        composeRule.onNodeWithText("Hardware Benchmark Runner").assertIsDisplayed()
+        composeRule.onNodeWithTag("benchmark_slim_toolbar").assertIsDisplayed()
         composeRule.onNodeWithText("Side-by-Side Comparison").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Benchmark")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertTrue(
+            composeRule.onAllNodesWithTag("benchmark_controls_drawer")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("benchmark_controls_drawer").assertIsDisplayed()
+        composeRule.onNodeWithText("Hardware Benchmark Runner").assertIsDisplayed()
         composeRule.onNodeWithTag("run_benchmark_button").assertIsDisplayed()
 
-        // Switch to Workspace (Desktop mode hides Termux banner and shows "Open Local Folder" + "Shell Runner")
+        // Switch to Workspace (Desktop mode hides Termux banner and keeps Manage/Setup in sheet)
         composeRule.onNodeWithTag("nav_workspace").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("workspace_expanded_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_slim_toolbar").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_selector_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_manage_button").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Workspace")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
         assertTrue(composeRule.onAllNodesWithText("Termux Not Installed").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithTag("workspace_open_saf_button").assertIsDisplayed()
-        composeRule.onNodeWithText("Open Local Folder").assertIsDisplayed()
         composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
         composeRule.onNodeWithTag("workspace_tab_patch").assertIsDisplayed()
         composeRule.onNodeWithTag("workspace_tab_runner").assertIsDisplayed()
         composeRule.onNodeWithText("Shell Runner").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithTag("workspace_manage_sheet")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag("workspace_manage_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_open_saf_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Open Local Folder").assertIsDisplayed()
     }
 
     @Test
@@ -267,7 +307,17 @@ class ComposeAppDesktopUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("shell_compact").assertIsDisplayed()
         composeRule.onNodeWithTag("models_compact_layout").assertIsDisplayed()
-        composeRule.onNodeWithText("Device & Model Storage").assertIsDisplayed()
+        composeRule.onNodeWithTag("models_slim_toolbar").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("Device & Model Storage")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Models")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
 
         composeRule.onNodeWithTag("nav_chat").performClick()
         composeRule.waitForIdle()
@@ -277,15 +327,48 @@ class ComposeAppDesktopUiTest {
         composeRule.onNodeWithTag("chat_model_pill").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_composer_input").assertIsDisplayed()
         composeRule.onNodeWithTag("chat_send_button").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Chat")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
 
         composeRule.onNodeWithTag("nav_benchmark").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("benchmark_compact_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("benchmark_slim_toolbar").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Benchmark")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        assertTrue(
+            composeRule.onAllNodesWithTag("benchmark_controls_sheet")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("benchmark_controls_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("run_benchmark_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_workspace").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_slim_toolbar").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_selector_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_manage_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
         composeRule.onNodeWithTag("workspace_compact_layout").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("CinchRT • Workspace")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag("workspace_manage_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("workspace_open_saf_button").assertIsDisplayed()
         composeRule.onNodeWithText("Open Local Folder").assertIsDisplayed()
     }
@@ -330,12 +413,19 @@ class ComposeAppDesktopUiTest {
 
         composeRule.onNodeWithTag("nav_workspace").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_manage_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("workspace_open_saf_button").performClick()
         composeRule.waitForIdle()
         assertEquals(
             workspaceDir.absolutePath,
             harness.workspacesRepository.activeWorkspace.value?.termuxPath,
         )
+        if (composeRule.onAllNodesWithTag("workspace_manage_sheet").fetchSemanticsNodes().isEmpty()) {
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("Local Folder").assertIsDisplayed()
         assertTrue(
             composeRule.onAllNodesWithText("TERMUX_POSIX", substring = true)
@@ -406,6 +496,35 @@ class ComposeAppDesktopUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_benchmark").performClick()
         composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("benchmark_kpi_grid").assertIsDisplayed()
+        composeRule.onNodeWithText("Latest Result • gemma-4-e2b-it-int4").assertIsDisplayed()
+
+        // Seeding a matching installed model replaces the raw modelId with friendly displayName.
+        runBlocking {
+            harness.installedModelsRepository.upsert(
+                InstalledModelRecord(
+                    id = "gemma-4-e2b-it-int4",
+                    displayName = "Gemma 4 E2B Desktop Friendly",
+                    filePath = exportOutFile.absolutePath,
+                    fileSizeBytes = 1024L,
+                    sha256 = "abc",
+                    source = ModelSource.LOCAL_IMPORT,
+                    installedAtEpochMs = 2L,
+                ),
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithText("Latest Result • Gemma 4 E2B Desktop Friendly")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        composeRule.onNodeWithText("Latest Result • Gemma 4 E2B Desktop Friendly").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("gemma-4-e2b-it-int4", substring = true)
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
 
         composeRule.onNodeWithTag("export_share_json_button").performScrollTo()
         composeRule.onNodeWithText("Copy JSON").assertIsDisplayed()

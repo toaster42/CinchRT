@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -100,6 +103,10 @@ class BenchmarkScreenSafRecreationTest {
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
 
+            // Fallback to modelId renders cleanly when installedModels does not contain report.modelId.
+            composeRule.onNodeWithText("Latest Result • qwen-2.5-coder-3b-int4").assertIsDisplayed()
+            composeRule.onNodeWithTag("benchmark_kpi_grid").assertIsDisplayed()
+
             composeRule.onNodeWithTag("export_save_saf_button")
                 .performScrollTo()
                 .performClick()
@@ -169,6 +176,11 @@ class BenchmarkScreenSafRecreationTest {
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
 
+            // Scroll full-width results LazyColumn down to the older historical run card before clicking Save.
+            composeRule.onNode(hasScrollToNodeAction())
+                .performScrollToNode(hasText("gemma-4-e2b-it-int4 • CPU (PASSED)"))
+            composeRule.waitForIdle()
+
             // Trigger SAF save on the older historical run card (last "Save" button in history).
             composeRule.onAllNodesWithText("Save")
                 .onLast()
@@ -221,6 +233,10 @@ class BenchmarkScreenSafRecreationTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
+
+            // Fallback to modelId renders cleanly when installedModels does not contain report.modelId.
+            composeRule.onNodeWithText("Latest Result • qwen-2.5-coder-3b-int4").assertIsDisplayed()
+            composeRule.onNodeWithTag("benchmark_kpi_grid").assertIsDisplayed()
 
             composeRule.onNodeWithTag("export_save_saf_button")
                 .performScrollTo()

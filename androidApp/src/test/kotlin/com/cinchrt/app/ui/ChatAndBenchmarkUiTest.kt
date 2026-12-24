@@ -222,6 +222,9 @@ class ChatAndBenchmarkUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_controls_drawer").assertIsDisplayed()
 
             // 1. Strict NPU fails cleanly without silent fallback.
             composeRule.onNodeWithTag("benchmark_backend_NPU").performClick()
@@ -252,9 +255,17 @@ class ChatAndBenchmarkUiTest {
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithText("Run A • CPU").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("benchmark_kpi_grid").assertIsDisplayed()
+            composeRule.onNodeWithText("Latest Result • Qwen 2.5 Coder 3B (INT4)").assertIsDisplayed()
             composeRule.onNodeWithTag("benchmark_comparison_card").assertIsDisplayed()
             composeRule.onNodeWithText("Run A • CPU").assertIsDisplayed()
             composeRule.onNodeWithText("Run B • GPU").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("qwen-2.5-coder-3b-int4", substring = true)
+                    .fetchSemanticsNodes()
+                    .size,
+            )
 
             // 4. Share JSON generates schemaVersion=1 export under cacheDir/exports/.
             composeRule.onNodeWithTag("export_share_json_button")
@@ -275,6 +286,76 @@ class ChatAndBenchmarkUiTest {
             assertEquals(HardwareBackend.CPU, decoded.requestedBackend)
             assertEquals(3, decoded.toolCallProbes.size)
             assertTrue(decoded.toolCallProbes.all { it.passed })
+        }
+    }
+
+    @Test
+    fun benchmarkDisplaysFriendlyModelNameForImportedModelAndFallsBackWhenUninstalled() {
+        val rawImportedId = "imported_1796000000_demo"
+        val friendlyName = "Demo Imported Coder"
+        val modelFile = File(container.modelsDir, "$rawImportedId.litertlm").apply {
+            parentFile?.mkdirs()
+            writeText("fake-imported-litertlm-model")
+        }
+        runBlocking {
+            container.installedModelsRepository.upsert(
+                InstalledModelRecord(
+                    id = rawImportedId,
+                    displayName = friendlyName,
+                    filePath = modelFile.absolutePath,
+                    fileSizeBytes = modelFile.length(),
+                    sha256 = "0".repeat(64),
+                    source = ModelSource.LOCAL_IMPORT,
+                    installedAtEpochMs = 1_796_000_000_000L,
+                    estimatedRamMb = 2048,
+                ),
+            )
+        }
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_benchmark").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_backend_CPU").performClick()
+            composeRule.onNodeWithTag("run_benchmark_button").performClick()
+
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                composeRule.onAllNodesWithText("3/3 passed").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("benchmark_kpi_grid").assertIsDisplayed()
+            composeRule.onNodeWithText("Latest Result • $friendlyName")
+                .performScrollTo()
+                .assertIsDisplayed()
+            assertTrue(
+                composeRule.onAllNodesWithText(friendlyName, substring = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty(),
+            )
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText(rawImportedId, substring = true)
+                    .fetchSemanticsNodes()
+                    .size,
+            )
+
+            // When the imported model is later uninstalled, UI falls back cleanly to report.modelId.
+            runBlocking {
+                container.installedModelsRepository.remove(rawImportedId)
+            }
+            waitForMainLooperCondition {
+                composeRule.onAllNodesWithText("Latest Result • $rawImportedId")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            composeRule.onNodeWithText("Latest Result • $rawImportedId")
+                .performScrollTo()
+                .assertIsDisplayed()
         }
     }
 

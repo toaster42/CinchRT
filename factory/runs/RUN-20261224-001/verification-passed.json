@@ -1,0 +1,74 @@
+{
+  "runId": "RUN-20261224-001",
+  "specPath": "factory/specs/SPEC-011-tabs-ui-redesign.md",
+  "verifiedAtUtc": "2026-12-24T12:21:35Z",
+  "commands": [
+    {
+      "name": "test",
+      "command": ".\\gradlew.bat :shared:jvmTest --rerun :jvm-services:test --rerun :composeApp:desktopTest --rerun :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+      "exitCode": 0,
+      "summary": "672 tests passed (0 failures, 0 errors, 0 skipped): :shared:jvmTest=191, :jvm-services:test=107, :composeApp:desktopTest=15, :desktopApp:test=81, :androidApp:testDebugUnitTest=278"
+    },
+    {
+      "name": "lint",
+      "command": ".\\gradlew.bat :androidApp:lintDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+      "exitCode": 0,
+      "summary": "BUILD SUCCESSFUL"
+    },
+    {
+      "name": "build",
+      "command": ".\\gradlew.bat :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+      "exitCode": 0,
+      "summary": "BUILD SUCCESSFUL"
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "CinchRtApp.kt removes CenterAlignedTopAppBar on all 4 destinations; ModelsSlimToolbar, BenchmarkSlimToolbar, and WorkspaceSlimToolbar render 48.dp slim toolbars with 1.dp outlineVariant dividers. Verified by AdaptiveAppNavigationTest, ComposeAppDesktopUiTest, and DesktopAppUiTest."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "ModelsScreen.kt renders single-column models_expanded_layout (widthIn max 920.dp) with ModelsSlimToolbar (RAM/storage summary + saf_import_button, hf_token_button, clean_partials_button), persistent gpu_dxc_setup_banner including Ready state, and single RamBadgeChip + monospace metadataLine per CatalogModelCard. Verified by AdaptiveAppNavigationTest, ComposeAppDesktopUiTest, DesktopAppUiTest, and GpuAcceleratorSetupBannerTest."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "BenchmarkScreen.kt keeps controlsOpen=false by default; expanded renders benchmark_controls_drawer (300.dp) on toggle via benchmark_toggle_controls_button, and compact opens benchmark_controls_sheet ModalBottomSheet. Verified by AdaptiveAppNavigationTest, ComposeAppDesktopUiTest, and DesktopAppUiTest."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "BenchmarkToolbarAndControls.kt resolveModelDisplayName looks up installedModels displayName and falls back to report.modelId across LatestReportCard, SideBySideComparisonCard, and HistoricalRunCard. Verified by ChatAndBenchmarkUiTest, BenchmarkScreenSafRecreationTest, and ComposeAppDesktopUiTest."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "BenchmarkScreen.kt renders benchmark_kpi_grid using BenchmarkKpiCell with FontFamily.Monospace for TTFT, Prefill, Decode, Peak RAM, Total, and Tool Probes. Verified by ChatAndBenchmarkUiTest, BenchmarkScreenSafRecreationTest, ComposeAppDesktopUiTest, and DesktopAppUiTest."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "WorkspaceToolbarAndSheet.kt renders workspace_slim_toolbar with workspace_selector_pill and workspace_manage_button opening workspace_manage_sheet ModalBottomSheet; InspectorTabRow stays directly below toolbar above the fold on compact screens. Verified by AdaptiveAppNavigationTest, WorkspaceScreenUiTest, ComposeAppDesktopUiTest, DesktopAppUiTest, and GpuAcceleratorSetupBannerTest."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": "CodeEditorPane.kt and WorkspaceScreen.kt render single icon + \"New File\" label without duplicate \"+ + New File\". Verified by MiniIdeFlowUiTest."
+    },
+    {
+      "id": "AC-8",
+      "status": "pass",
+      "evidence": "Zero ViewModel, :shared, :jvm-services, or secret-redaction/confinement boundaries altered; HighRamConfirmationDialog, HfTokenModalDialog, GitPatModalDialog, CloneRepositoryDialog, SAF/Desktop pickers, and secret redaction tests all pass across :shared:jvmTest, :jvm-services:test, :composeApp:desktopTest, :desktopApp:test, and :androidApp:testDebugUnitTest."
+    },
+    {
+      "id": "AC-9",
+      "status": "pass",
+      "evidence": "Full offline Gradle suite exited 0 across :shared:jvmTest (191), :jvm-services:test (107), :composeApp:desktopTest (15), :desktopApp:test (81), :androidApp:testDebugUnitTest (278), :androidApp:lintDebug, and :androidApp:assembleDebug."
+    }
+  ],
+  "reviewerApproved": true,
+  "qaApproved": true
+}

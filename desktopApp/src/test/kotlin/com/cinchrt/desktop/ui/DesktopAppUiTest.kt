@@ -176,6 +176,7 @@ class DesktopAppUiTest {
         // 1. Models tab: verify desktop layout & import local .litertlm model via DesktopPlatformUiActions.
         composeRule.onNodeWithTag("shell_expanded").assertIsDisplayed()
         composeRule.onNodeWithTag("models_expanded_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("models_slim_toolbar").assertIsDisplayed()
         composeRule.onNodeWithTag("saf_import_button").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             container.installedModelsRepository.models.value.isNotEmpty()
@@ -223,10 +224,17 @@ class DesktopAppUiTest {
         composeRule.onNodeWithTag("tools_modal_close_button").performClick()
         composeRule.waitForIdle()
 
-        // 4. Benchmark tab: verify Desktop Copy JSON & Save JSON via DesktopDocumentOutputWriter.
+        // 4. Benchmark tab: verify slim toolbar, closed-by-default drawer, KPI grid, Copy JSON & Save JSON.
         composeRule.onNodeWithTag("nav_benchmark").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("benchmark_expanded_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("benchmark_slim_toolbar").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithTag("benchmark_controls_drawer")
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        composeRule.onNodeWithTag("benchmark_kpi_grid").assertIsDisplayed()
         composeRule.onNodeWithTag("export_share_json_button").performScrollTo()
         composeRule.onNodeWithTag("export_share_json_button").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -239,12 +247,18 @@ class DesktopAppUiTest {
         }
         assertTrue(exportReportFile.readText().contains("run-desktop-container-1"))
 
-        // 5. Workspace tab: verify no Termux Android banner, open local directory, open editor, run host shell command.
+        // 5. Workspace tab: verify slim toolbar, manage sheet, open local directory, open editor, run host shell command.
         composeRule.onNodeWithTag("nav_workspace").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("workspace_expanded_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_slim_toolbar").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_selector_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_manage_button").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("Termux Not Installed").fetchSemanticsNodes().isEmpty())
 
+        composeRule.onNodeWithTag("workspace_manage_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("workspace_open_saf_button").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithText("hello.kt").fetchSemanticsNodes().isNotEmpty()
@@ -396,12 +410,17 @@ class DesktopAppUiTest {
         // Workspace tab: open local folder -> "Local Folder" shown, no "TERMUX_POSIX"
         composeRule.onNodeWithTag("nav_workspace").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_manage_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("workspace_open_saf_button").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
-            composeRule.onAllNodesWithText("Local Folder")
-                .fetchSemanticsNodes()
-                .isNotEmpty()
+            container.workspacesRepository.activeWorkspace.value != null
         }
+        if (composeRule.onAllNodesWithTag("workspace_manage_sheet").fetchSemanticsNodes().isEmpty()) {
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("Local Folder").assertIsDisplayed()
         assertTrue(
             composeRule.onAllNodesWithText("TERMUX_POSIX", substring = true)

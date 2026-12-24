@@ -1,0 +1,203 @@
+{
+  "lessons": [
+    {
+      "agent_role": "factory_architect",
+      "category": "architecture",
+      "evidence_ref": "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/editor/CodeEditorPane.kt:264; WorkspaceScreen.kt:1298",
+      "id": "L-SPEC011-001",
+      "outcome": "verified_procedure",
+      "project": "CinchRT",
+      "recommendation": "Always run a repo-wide Select-String across production and all test source sets (including androidApp/src/test, composeApp/src/desktopTest, and desktopApp/src/test) before finalizing task-graph owned_paths so relocated UI chrome and duplicate-label defects in sibling composables are assigned in the right waves.",
+      "root_cause": "The tech spec assigned AC-7 solely to WorkspaceScreen.kt (which already renders clean Icon + Text(\"New File\")) and listed only 6 of the 10 impacted UI test files. The actual \"+ + New File\" bug lives in CodeEditorPane.kt:264 (EmptyEditorCard), and 4 additional test files (AndroidGpuSetupAndLabelsTest.kt, WorkspaceScreenUiTest.kt, MiniIdeFlowUiTest.kt, GpuAcceleratorSetupBannerTest.kt) assert on relocated Workspace/Models chrome or fixed LazyColumn indices.",
+      "scope": "process",
+      "severity": "high",
+      "symptom": "SPEC-011 tech spec omitted CodeEditorPane.kt and 4 impacted UI test files from its ownership table.",
+      "tags": [
+        "spec-decomposition",
+        "cross-file-parity",
+        "compose-ui",
+        "test-impact"
+      ]
+    },
+    {
+      "agent_role": "factory_architect",
+      "category": "architecture",
+      "evidence_ref": "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModel.kt:49-57",
+      "id": "L-SPEC011-002",
+      "outcome": "verified_procedure",
+      "project": "CinchRT",
+      "recommendation": "Preserve WorkspaceInspectorTab and render GitWorkflowCard below InspectorTabBody on compact (and in the left pane on expanded) while documenting the exact enum labels so UI redesign tasks do not break ViewModel binary/source compatibility.",
+      "root_cause": "SPEC-011 PRD prose refers to Workspace sub-tabs as (Files, Editor, Git, Terminal), whereas WorkspaceViewModel.WorkspaceInspectorTab defines FILES_AND_SEARCH, EDITOR, PATCH_TOOL, and TERMUX_RUNNER with no GIT enum variant, and SPEC-011 forbids ViewModel schema changes.",
+      "scope": "project",
+      "severity": "medium",
+      "symptom": "PRD wording lists a Git sub-tab that does not exist in WorkspaceViewModel.WorkspaceInspectorTab while requiring zero ViewModel changes.",
+      "tags": [
+        "spec-mismatch",
+        "viewmodel-contract",
+        "workspace"
+      ]
+    },
+    {
+      "agent_role": "factory_architect",
+      "category": "testing",
+      "evidence_ref": "ChatRuntimeInspector.kt:184-210; McpAndCustomToolsFlowUiTest.kt:249,442,535; WorkspaceScreenUiTest.kt:215",
+      "id": "L-SPEC011-003",
+      "outcome": "verified_procedure",
+      "project": "CinchRT",
+      "recommendation": "Render WorkspaceStatusBanners inside workspace_manage_sheet (mirroring ChatRuntimeModalSheet) so Git PAT validation errors remain visible while the sheet is open, keep workspace_open_tools_button as a single unique testTag directly inside workspace_slim_toolbar (omit duplicate tag inside the sheet), and preserve HF Token / HF Token (Saved) text labels on hf_token_button for expanded ModelsSlimToolbar widths so ModelsViewModelTest and McpAndCustomToolsFlowUiTest remain green untouched.",
+      "root_cause": "ModalBottomSheet overlays WorkspaceStatusBanners on the underlying screen, and duplicating testTag(\"workspace_open_tools_button\") in both toolbar and sheet causes Compose onNodeWithTag ambiguity failures.",
+      "scope": "project",
+      "severity": "medium",
+      "symptom": "Moving Workspace setup/actions into ModalBottomSheet can hide validation error banners behind the sheet or create duplicate testTags with toolbar icons.",
+      "tags": [
+        "modal-bottom-sheet",
+        "test-tag",
+        "secret-validation",
+        "robolectric"
+      ]
+    }
+  ],
+  "spec_id": "SPEC-011",
+  "stack_profile": {
+    "build_cmd": ".\\gradlew.bat :androidApp:assembleDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+    "languages": [
+      "android",
+      "kotlin"
+    ],
+    "lint_cmd": ".\\gradlew.bat :androidApp:lintDebug \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+    "package_manager": "gradle",
+    "test_cmd": ".\\gradlew.bat :shared:jvmTest --rerun :jvm-services:test --rerun :composeApp:desktopTest --rerun :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+    "typecheck_cmd": ""
+  },
+  "target_project": ".",
+  "waves": [
+    {
+      "tasks": [
+        {
+          "acceptance_criteria": [
+            "AC-1",
+            "AC-2",
+            "AC-8"
+          ],
+          "id": "T-01",
+          "instructions": "Implement the shell top-bar removal and Models tab redesign with zero ViewModel/shared module changes.\n\nFiles owned:\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/navigation/CinchRtApp.kt\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/models/ModelsScreen.kt\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/models/ModelsSlimToolbar.kt (new sibling file in package com.cinchrt.app.ui.models)\n\nExact requirements:\n1. CinchRtApp.kt: Remove Scaffold's topBar CenterAlignedTopAppBar (\"CinchRT \u2022 ${currentDestination.label}\") across ALL 4 destinations so each destination owns its own 48.dp slim toolbar. Keep NavigationSuiteScaffold, shell_expanded/shell_compact testTags, destination routing, and ToolsManagementModal wiring intact. Remove unused CenterAlignedTopAppBar / FontWeight imports.\n2. ModelsSlimToolbar.kt: Create internal fun ModelsSlimToolbar mirroring ChatSlimToolbar's aesthetic (48.dp height, Surface(color = colorScheme.surface), 1.dp HorizontalDivider(outlineVariant), testTag(\"models_slim_toolbar\"), BoxWithConstraints condensed = maxWidth < 640.dp).\n   - Left slot: \"CinchRT /\" (hidden when condensed) + \"Models\" breadcrumb (titleSmall, Bold brand / SemiBold section), plus inline monospace RAM & storage summary (labelSmall + FontFamily.Monospace, single line, TextOverflow.Ellipsis) derived from uiState.deviceAvailableRamMb, uiState.deviceTotalRamMb, uiState.storageUsage.installedBytes, uiState.storageUsage.partialBytes via formatBytes(...).\n   - Right slot: Preserve exact testTags and descriptive contentDescriptions on all 3 actions:\n     * saf_import_button: disabled when uiState.isImporting; Icons.Outlined.FileOpen (contentDescription = \"Import .litertlm model\"); compact text \"Import\" / \"Importing\u2026\" when !condensed, icon-only button when condensed.\n     * hf_token_button: Icons.Outlined.Key (contentDescription = if (uiState.hasHfToken) \"HF Token (Saved)\" else \"HF Token\"); when !condensed MUST render Text(\"HF Token (Saved)\") or Text(\"HF Token\") so ModelsViewModelTest.kt and ChatAndBenchmarkUiTest.kt match without edits; icon-only when condensed.\n     * clean_partials_button: Icons.Outlined.CleaningServices (contentDescription = \"Clean Partial Downloads\"); compact icon button so the 48.dp toolbar never wraps or clips at 840.dp (~760.dp content width).\n3. ModelsScreen.kt:\n   - Render Column(modifier = modifier.fillMaxSize()) containing ModelsSlimToolbar(...) at the top, followed by the scrolling body.\n   - Replace the expanded weight(0.42f) / weight(0.58f) dual-column Row with a SINGLE-COLUMN content-first LazyColumn (keep testTag(\"models_expanded_layout\") when isExpanded and testTag(\"models_compact_layout\") when !isExpanded). Center readable width cleanly on wide desktop (e.g., Box(contentAlignment = Alignment.TopCenter) + LazyColumn widthIn(max = 920.dp) or clean full-width max-readable container with horizontal padding).\n   - Remove the old bulky DeviceAndStorageHeaderCard.\n   - Keep item(key = \"gpu_dxc_setup_banner\") { GpuAcceleratorSetupBanner(...) } visible whenever uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable (INCLUDING Ready state!).\n   - Keep StatusAndErrorBanners, \"Installed Models (${uiState.installedModels.size})\" section, EmptyInstalledModelsCard, InstalledModelCard (preserving models_export_button_${record.id}, models_export_progress_${record.id}, \"Local SAF Import\" / \"Local File Import\" copy, \"Open in Chat\", \"Export\", \"Delete\"), and \"Curated Coding Catalog\" section.\n   - Tighten CatalogModelCard density: render AT MOST ONE primary compatibility/status badge chip per card (RamBadgeChip(item.ramCompatibility)); REMOVE the stacked AssistChip FlowRow for supportedBackends and \"HF PAT Gated\". Instead surface backends and gated status cleanly inside the quiet monospace metadata line (FontFamily.Monospace for size/RAM/params/quantization, e.g., \"${entry.parameterCountLabel} \u00b7 ${entry.quantization} \u00b7 ${formatBytes(entry.fileSizeBytes)} \u00b7 ~${entry.estimatedRamMb} MB RAM \u00b7 ${entry.supportedBackends.joinToString(\"/\")}\" plus compact \"\u00b7 HF PAT\" / subtle Key icon when entry.requiresHfToken). Keep catalog_card_${entry.id}, progress bar, error text, and action buttons (Download/Pause/Resume/Cancel/Ready \u2022 Open Chat/Delete).\n   - Keep HfTokenModalDialog and HighRamConfirmationDialog public/internal signatures and behavior completely untouched (secret redaction & validation intact).\n   - Do NOT modify ModelsViewModel.kt, Theme.kt, or ChatToolbarAndComposer.kt.\n   - Note: avoid bare `java` or unquoted PowerShell `-P` flags; keep compile clean via AGENTS.md offline rules if running a quick check (prefer checking :composeApp:desktopTestClasses after Wave 1 finishes).",
+          "owned_paths": [
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/navigation/CinchRtApp.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/models/ModelsScreen.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/models/ModelsSlimToolbar.kt"
+          ],
+          "title": "Remove global CenterAlignedTopAppBar & redesign ModelsScreen"
+        },
+        {
+          "acceptance_criteria": [
+            "AC-1",
+            "AC-3",
+            "AC-4",
+            "AC-5",
+            "AC-8"
+          ],
+          "id": "T-02",
+          "instructions": "Redesign BenchmarkScreen with a 48.dp slim toolbar, collapsible 300.dp right controls drawer (closed by default on expanded), compact ModalBottomSheet for runner controls, friendly model display names, and a monospace KPI grid with zero ViewModel/shared changes.\n\nFiles owned:\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkScreen.kt\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkToolbarAndControls.kt (new sibling file in package com.cinchrt.app.ui.benchmark)\n\nExact requirements:\n1. Helper: Add `internal fun resolveModelDisplayName(modelId: String, installedModels: List<InstalledModelRecord>): String = installedModels.firstOrNull { it.id == modelId }?.displayName?.takeIf { it.isNotBlank() } ?: modelId`. (Verify InstalledModelRecord fields: id, displayName, fileSizeBytes, estimatedRamMb, tier.)\n2. BenchmarkToolbarAndControls.kt: Mirror ChatSlimToolbar and ChatRuntimeInspectorDrawer/ChatRuntimeModalSheet patterns:\n   - BenchmarkSlimToolbar: 48.dp height, Surface(color = colorScheme.surface), 1.dp HorizontalDivider(outlineVariant), testTag(\"benchmark_slim_toolbar\"), BoxWithConstraints condensed = maxWidth < 640.dp.\n     * Left slot: \"CinchRT /\" (hidden when condensed) + \"Benchmark\" breadcrumb (titleSmall).\n     * Right slot: inline monospace run summary (labelSmall + FontFamily.Monospace, single line, ellipsis): \"Running ${uiState.selectedBackend.name}\u2026\" if isRunning, else if latestReport has summary show \"${report.requestedBackend.name} \u00b7 ${\"%.0f\".format(Locale.US, summary.avgTtftMs)}ms \u00b7 ${\"%.1f\".format(Locale.US, summary.avgDecodeTokensPerSec)} t/s\" (condensed omits backend prefix if tight), else if latestReport != null show \"${report.requestedBackend.name} \u00b7 ${report.status.name}\", else \"Idle\".\n     * Controls toggle button: Surface toggle matching chat_toggle_config_button (36.dp, RoundedCornerShape(8.dp), Icons.Outlined.Tune, contentDescription = \"Toggle benchmark controls\", stateDescription = if (controlsOpen) \"Expanded\" else \"Collapsed\", testTag(\"benchmark_toggle_controls_button\")).\n   - BenchmarkControlsDrawer: 300.dp right-side panel with VerticalDivider(1.dp, outlineVariant), testTag(\"benchmark_controls_drawer\"), header \"Runner Controls\" + Close IconButton (contentDescription = \"Close runner controls\"), scrollable BenchmarkRunnerControlsBody.\n   - BenchmarkControlsModalSheet: ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), testTag(\"benchmark_controls_sheet\")), header \"Runner Controls\" + \"Done\" TextButton, optional BenchmarkStatusBanners inside the sheet so feedback is visible when open, and scrollable BenchmarkRunnerControlsBody.\n   - BenchmarkRunnerControlsBody: Reuse existing target model ExposedDropdownMenuBox, strict backend FilterChips (benchmark_backend_${backend.name}), dry-run tool-call probe Switch (benchmark_probe_switch), \"Hardware Benchmark Runner\" heading, Run button (run_benchmark_button), and LinearProgressIndicator when isRunning. Only compose full control body when controlsOpen == true.\n3. BenchmarkScreen.kt:\n   - Track `var controlsOpen by rememberSaveable { mutableStateOf(false) }` (CLOSED BY DEFAULT on both expanded and compact).\n   - Expanded (>= 840.dp): Row(testTag(\"benchmark_expanded_layout\")) containing weight(1f) Column [BenchmarkSlimToolbar, full-width results LazyColumn] plus conditional BenchmarkControlsDrawer when controlsOpen == true.\n   - Compact (< 840.dp): Column [BenchmarkSlimToolbar, results LazyColumn(testTag(\"benchmark_compact_layout\"))]; render BenchmarkControlsModalSheet when !isExpanded && controlsOpen.\n   - Friendly model display names (AC-4): Call resolveModelDisplayName(report.modelId, uiState.installedModels) in LatestReportCard (both PASSED and diagnostic cards), ComparisonColumn, HistoricalRunCard, and share subject string so raw imported_<timestamp>... IDs are replaced whenever the model is known and gracefully fall back to report.modelId if uninstalled.\n   - KPI grid (AC-5): In LatestReportCard (PASSED state), render primary metrics (\"Avg TTFT\", \"Prefill\", \"Decode\", \"Peak RAM\", plus \"Total\" and \"Tool Probes\" when toolProbeTotalCount > 0) in a calm structured 2-column (or responsive 2x2/2x3) KPI grid with testTag(\"benchmark_kpi_grid\"), using FontFamily.Monospace for all numeric values and exact string \"${summary.toolProbePassedCount}/${summary.toolProbeTotalCount} passed\" for tool probes.\n   - Preserve existing testTags and labels: benchmark_latest_report_card, benchmark_diagnostic_card, benchmark_comparison_card, \"Run A \u2022 ${backend}\", \"Run B \u2022 ${backend}\", export_share_json_button, export_save_saf_button, \"Share JSON\"/\"Copy JSON\", \"Save JSON (SAF)\"/\"Save JSON\", historical \"Save\" button, HighRamConfirmationDialog, and pendingSafExportRunId rememberSaveable logic.\n   - Use MaterialTheme.colorScheme semantic roles only; no hardcoded hex colors.\n   - Do NOT modify BenchmarkViewModel.kt or shared modules.",
+          "owned_paths": [
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkScreen.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkToolbarAndControls.kt"
+          ],
+          "title": "Redesign BenchmarkScreen with slim toolbar, collapsible drawer/sheet, KPI grid & friendly names"
+        },
+        {
+          "acceptance_criteria": [
+            "AC-1",
+            "AC-6",
+            "AC-7",
+            "AC-8"
+          ],
+          "id": "T-03",
+          "instructions": "Redesign WorkspaceScreen with a 48.dp slim toolbar (active workspace dropdown pill, manage button, tools & refresh actions), move setup/Termux/Clone/Open Folder/Git PAT controls into a ModalBottomSheet, pin sub-tabs directly below the toolbar above the fold, and fix the \"+ + New File\" defect in CodeEditorPane.kt with zero ViewModel/shared changes.\n\nFiles owned:\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreen.kt\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/workspace/WorkspaceToolbarAndSheet.kt (new sibling file in package com.cinchrt.app.ui.workspace)\n- composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/editor/CodeEditorPane.kt\n\nExact requirements:\n1. CodeEditorPane.kt (AC-7 fix):\n   - In EmptyEditorCard (around line 264): change Text(\"+ New File\") next to Icons.Outlined.Add to Text(\"New File\") so it renders a single icon + \"New File\" (never \"+ + New File\"). Keep testTag(\"editor_new_file_button\").\n   - In EditorTabStrip (around line 361): normalize OutlinedButton to Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp)) + Spacer(Modifier.width(4.dp)) + Text(\"New File\", style = MaterialTheme.typography.labelMedium) for consistent icon + single \"New File\" labeling while keeping testTag(\"editor_new_file_button\").\n2. WorkspaceToolbarAndSheet.kt:\n   - WorkspaceSlimToolbar: 48.dp height, Surface(color = colorScheme.surface), 1.dp HorizontalDivider(outlineVariant), testTag(\"workspace_slim_toolbar\"), BoxWithConstraints condensed = maxWidth < 640.dp.\n     * Left slot: \"CinchRT /\" (hidden when condensed) + active workspace dropdown pill (Surface with CircleShape, testTag(\"workspace_selector_pill\"), folder icon + activeWorkspace?.displayName ?: \"No Workspace\" + ExpandMore icon, ellipsis). Clicking opens a DropdownMenu listing uiState.workspaces to switch active workspace directly plus a divider and \"Manage / Setup\u2026\" item calling onOpenManageSheet.\n     * Right slot:\n       - workspace_manage_button: compact pill/outlined button (\"Manage\" when width >= 380.dp or compact icon+label; descriptive contentDescription = \"Manage workspace and setup\"), opens workspace_manage_sheet.\n       - Tools IconButton with testTag(\"workspace_open_tools_button\") and contentDescription = \"Tools & MCP\" (Icons.Outlined.Build) calling onOpenToolsModal. MUST stay as a single unique testTag directly in the slim toolbar so McpAndCustomToolsFlowUiTest keeps passing unchanged.\n       - Refresh IconButton with testTag(\"workspace_toolbar_refresh_button\") and contentDescription = \"Refresh workspace\" (Icons.Outlined.Refresh) calling onRefreshWorkspace.\n   - WorkspaceManageSheet: ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), testTag(\"workspace_manage_sheet\")), header \"Workspace & Setup\" + \"Done\" TextButton + HorizontalDivider, scrollable Column containing:\n     * WorkspaceStatusBanners (MUST be rendered inside the sheet as well when non-blank so Git PAT validation errors and status messages remain immediately visible without leaking secrets).\n     * TermuxHealthBannerCard (only when supportsTermuxSetup; preserves testTag(\"workspace_health_banner\"), workspace_grant_permission_button, workspace_copy_setup_button, workspace_verify_termux_button).\n     * WorkspaceSelectorAndActionsCard (preserves workspace_open_saf_button, workspace_clone_repo_button, workspace_git_pat_button, workspace_link_saf_button, workspace_remove_button, \"${activeWorkspace.displayName} ($backingLabel)\", backing AssistChip (\"Local Folder\" / \"TERMUX_POSIX\" / \"SAF_TREE\"), path text, and dropdown selector \u2014 OMIT the duplicate workspace_open_tools_button here since Tools is permanently in WorkspaceSlimToolbar!).\n     * Do NOT compose sheet body when showManageSheet == false.\n3. WorkspaceScreen.kt:\n   - Track `var showManageSheet by rememberSaveable { mutableStateOf(false) }` (CLOSED BY DEFAULT).\n   - Keep existing WorkspaceInspectorTab enum untouched (FILES_AND_SEARCH, EDITOR, PATCH_TOOL, TERMUX_RUNNER \u2014 zero ViewModel changes; note PRD's \"Git\" sub-tab phrasing maps to keeping GitWorkflowCard directly reachable in the main canvas rather than altering WorkspaceViewModel's enum).\n   - Compact (< 840.dp): Column(fillMaxSize) containing:\n     1) WorkspaceSlimToolbar (48.dp)\n     2) InspectorTabRow (pinned IMMEDIATELY below the toolbar above the fold \u2014 zero header cards or banners above it!)\n     3) LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().testTag(\"workspace_compact_layout\"), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) containing:\n        - item(key = \"status_banners\") only when statusMessage or errorMessage is non-blank (WorkspaceStatusBanners)\n        - item(key = \"inspector_body\") { InspectorTabBody(...) }\n        - item(key = \"git_workflow\") { GitWorkflowCard(...) }\n   - Expanded (>= 840.dp): Column(modifier = modifier.fillMaxSize().testTag(\"workspace_expanded_layout\")) containing:\n     1) WorkspaceSlimToolbar (48.dp)\n     2) InspectorTabRow (pinned full-width directly beneath WorkspaceSlimToolbar for consistent above-the-fold sub-tab placement)\n     3) Row(weight(1f), padding(16.dp), spacedBy(16.dp)):\n        - Left pane (weight(0.38f), LazyColumn): status banners when non-blank, WorkspaceFilesCard when selectedInspectorTab == EDITOR, and GitWorkflowCard (immediately visible at top when not in EDITOR so GpuAcceleratorSetupBannerTest's \"local folder workspaces\" guidance stays visible above the fold).\n        - Right pane (weight(0.62f)): InspectorTabBody (fillMaxHeight for EDITOR; verticalScroll for other tabs).\n   - When opening folder picker callback receives non-null folderRef, or when CloneRepositoryDialog confirms a clone, close showManageSheet = false so the user lands directly on the workspace content (and GitWorkflowCard). For GitPatModalDialog, keep showManageSheet open or ensure status/error banner renders clearly inside the sheet (and main canvas) without leaking secrets.\n   - Keep all 4 existing dialogs (CloneRepositoryDialog, GitPatModalDialog, CommitChangesDialog, BranchSwitchDialog, NewFileDialog), WorkspaceFilesCard's clean Icon(Add) + Text(\"New File\") button (workspace_new_file_button), and all Termux/Git/SAF confinement and Desktop copy polish rules intact.\n   - Do NOT modify WorkspaceViewModel.kt or shared modules.",
+          "owned_paths": [
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreen.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/workspace/WorkspaceToolbarAndSheet.kt",
+            "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/editor/CodeEditorPane.kt"
+          ],
+          "title": "Redesign WorkspaceScreen with slim toolbar & manage sheet + fix CodeEditorPane \"+ + New File\""
+        }
+      ],
+      "wave_index": 1
+    },
+    {
+      "tasks": [
+        {
+          "acceptance_criteria": [
+            "AC-1",
+            "AC-2",
+            "AC-3",
+            "AC-4",
+            "AC-5",
+            "AC-8",
+            "AC-9"
+          ],
+          "depends_on": [
+            "T-01",
+            "T-02",
+            "T-03"
+          ],
+          "id": "T-04",
+          "instructions": "Update Android Robolectric UI tests for Navigation, Models, and Benchmark and add targeted regression tests covering AC-1..AC-5.\n\nFiles owned:\n- androidApp/src/test/kotlin/com/cinchrt/app/ui/AdaptiveAppNavigationTest.kt\n- androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt\n- androidApp/src/test/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkHighRamTest.kt\n- androidApp/src/test/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkScreenSafRecreationTest.kt\n- androidApp/src/test/kotlin/com/cinchrt/app/ui/models/AndroidGpuSetupAndLabelsTest.kt\n\nRequirements & Robolectric guardrails (from AGENTS.md):\n- Pin all tests to @Config(sdk = [34]); never open AlertDialog with OutlinedTextField under w412dp-h915dp (keep dialog tests at w840dp-h900dp).\n- After toggling ModalBottomSheet, drain shadowOf(Looper.getMainLooper()).idle() + composeRule.waitForIdle() before querying nodes inside the sheet.\n- Use AGENTS.md offline Gradle setup (unpacked gradle.bat, temp GRADLE_USER_HOME/ANDROID_USER_HOME, GRADLE_RO_DEP_CACHE, JAVA_TOOL_OPTIONS with -Drobolectric.offline=true and -Dskiko.data.path, \"-Pkotlin.compiler.execution.strategy=in-process\", --max-workers=1 --no-daemon --offline).\n\nSpecific test updates & new regression assertions:\n1. AdaptiveAppNavigationTest.kt:\n   - Compact (w412dp-h915dp): Assert global \"CinchRT \u2022 Models\", \"CinchRT \u2022 Chat\", \"CinchRT \u2022 Benchmark\", and \"CinchRT \u2022 Workspace\" titles are ABSENT (count == 0) across all 4 tabs; assert models_slim_toolbar, chat_slim_toolbar, benchmark_slim_toolbar, workspace_slim_toolbar are displayed. Remove old \"Device & Model Storage\" assertion. On Benchmark, assert benchmark_controls_sheet is initially absent, tap benchmark_toggle_controls_button, drain Looper, assert benchmark_controls_sheet and run_benchmark_button are displayed. On Workspace, assert workspace_selector_pill, workspace_manage_button, and sub-tabs are displayed immediately below workspace_slim_toolbar; tap workspace_manage_button, drain Looper, assert workspace_manage_sheet, workspace_health_banner, and workspace_open_saf_button are displayed.\n   - Expanded (w840dp-h900dp): Assert models_expanded_layout + models_slim_toolbar + \"Curated Coding Catalog\" (no \"Device & Model Storage\" card). On Benchmark, assert benchmark_expanded_layout + benchmark_slim_toolbar + \"Side-by-Side Comparison\", assert benchmark_controls_drawer is CLOSED by default (0 nodes), tap benchmark_toggle_controls_button, assert benchmark_controls_drawer + \"Hardware Benchmark Runner\" displayed, toggle closed again. On Workspace, assert workspace_expanded_layout + workspace_slim_toolbar + sub-tabs, open workspace_manage_button -> assert workspace_manage_sheet + workspace_health_banner.\n   - Also assert Models catalog card renders clean single primary compatibility badge (no \"HF PAT Gated\" AssistChip clutter).\n2. ChatAndBenchmarkUiTest.kt:\n   - In benchmarkStrictDiagnosticComparisonAndSchemaVersionedJsonExport: tap benchmark_toggle_controls_button to open benchmark_controls_drawer before clicking benchmark_backend_* and run_benchmark_button. Also assert benchmark_kpi_grid is displayed on PASSED report AND assert friendly display name \"Qwen 2.5 Coder 3B (INT4)\" appears in Latest Result / Historical Runs / Comparison instead of raw id \"qwen-2.5-coder-3b-int4\". Keep HF token modal assertions intact (hf_token_button, \"HF Token (Saved)\").\n   - Add a focused regression test verifying that an imported model with raw ID \"imported_1796000000_demo\" renders its friendly displayName (\"Demo Imported Coder\") in Benchmark report/history/comparison views when installed, and gracefully falls back to report.modelId when the model is uninstalled.\n3. BenchmarkHighRamTest.kt:\n   - Tap benchmark_toggle_controls_button before clicking run_benchmark_button in all 3 UI tests. Wait/assert HighRamConfirmationDialog behaves identically.\n4. BenchmarkScreenSafRecreationTest.kt:\n   - Verify existing SAF recreation tests pass with the full-width layout and friendly fallback display name (since reports are seeded without installedModels, modelId fallback must render cleanly). Update only if needed for layout/scrolling.\n5. AndroidGpuSetupAndLabelsTest.kt:\n   - Keep Models checks (models_expanded_layout, gpu_dxc_setup_banner absent, \"Local SAF Import\"). On Workspace, tap workspace_manage_button and drain Looper before asserting \"demo-ws (TERMUX_POSIX)\" and \"TERMUX_POSIX\" inside workspace_manage_sheet.\n\nAvoid running overlapping Gradle builds while sibling Wave 2 builders are running; verify targeted compile/tests carefully.",
+          "owned_paths": [
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/AdaptiveAppNavigationTest.kt",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/ChatAndBenchmarkUiTest.kt",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkHighRamTest.kt",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/benchmark/BenchmarkScreenSafRecreationTest.kt",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/models/AndroidGpuSetupAndLabelsTest.kt"
+          ],
+          "title": "Update & extend Android Navigation, Models & Benchmark UI tests"
+        },
+        {
+          "acceptance_criteria": [
+            "AC-6",
+            "AC-7",
+            "AC-8",
+            "AC-9"
+          ],
+          "depends_on": [
+            "T-01",
+            "T-02",
+            "T-03"
+          ],
+          "id": "T-05",
+          "instructions": "Update Android Robolectric Workspace & Mini-IDE UI tests for the redesigned WorkspaceSlimToolbar, WorkspaceManageSheet, pinned sub-tabs, and clean \"New File\" label (AC-6, AC-7).\n\nFiles owned:\n- androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt\n- androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt\n\nRequirements & Robolectric guardrails (from AGENTS.md):\n- Pin @Config(sdk = [34]); keep AlertDialog tests (Clone, Git PAT, New File) under w840dp-h900dp to avoid Material 3 OutOfMemoryError.\n- Drain shadowOf(Looper.getMainLooper()).idle() + composeRule.waitForIdle() after clicking workspace_manage_button before querying nodes inside workspace_manage_sheet.\n\nSpecific updates & new regression tests:\n1. WorkspaceScreenUiTest.kt:\n   - termuxDiagnosticBanner_rendersAllReadinessStatesAndCopiesSetupCommand: open workspace_manage_button -> drain Looper -> assert workspace_health_banner, Termux states, workspace_grant_permission_button inside workspace_manage_sheet.\n   - termuxBanner_externalAppsDisabledCopiesCommandAndVerifiesBridge: open workspace_manage_button -> drain Looper -> assert workspace_copy_setup_button clipboard copy and workspace_verify_termux_button verification inside workspace_manage_sheet.\n   - gitPatValidation_rejectsWhitespaceWithoutLeakingSecret: open workspace_manage_button -> drain Looper -> click workspace_git_pat_button -> verify validation error & non-leakage without crashing.\n   - gitCloneStatusBranchDiffAndCommitFlow_worksEndToEnd: open workspace_manage_button -> click workspace_clone_repo_button -> submit clone -> verify workspace_manage_sheet dismisses cleanly (or wait/assert workspace_git_status_card on main canvas) and git diff/branch/commit flow succeeds.\n   - safWorkspace_filesSearchAndPatchDryRunThenApply_updatesSafFileAndPreservesRunnerHistoryAcrossRecreation: after recreate(), open workspace_manage_button -> drain Looper -> assert \"DemoRepo (SAF_TREE)\" inside workspace_manage_sheet (or also assert workspace_selector_pill displays \"DemoRepo\" immediately on the slim toolbar before opening the sheet!).\n   - Add a focused regression test verifying on compact (w412dp-h915dp) that workspace_tab_files / workspace_tab_editor / workspace_tab_patch / workspace_tab_runner are immediately displayed above the fold directly below workspace_slim_toolbar (assert top bound of tab row >= bottom bound of workspace_slim_toolbar and within small tolerance with no stacked setup cards pushing them down), and that workspace_manage_button opens workspace_manage_sheet cleanly.\n2. MiniIdeFlowUiTest.kt:\n   - Remove obsolete hardcoded LazyColumn scroll indices performScrollToIndex(5) and performScrollToIndex(0) on workspace_compact_layout (now that setup cards are in workspace_manage_sheet and InspectorTabRow is pinned above workspace_compact_layout). Use semantic waits / performScrollTo() / performScrollToIndex(0) as appropriate.\n   - Verify workspace_tab_files, workspace_tab_editor, workspace_tab_patch, workspace_tab_runner are displayed immediately without needing performScrollTo() in compact mode.\n   - Add/extend regression assertion checking EmptyEditorCard / editor_new_file_button and workspace_new_file_button display clean \"New File\" text and NO node anywhere contains \"+ + New File\".\n\nNote: Confirm existing McpAndCustomToolsFlowUiTest.kt requires no edits because workspace_open_tools_button remains uniquely inside workspace_slim_toolbar.",
+          "owned_paths": [
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceScreenUiTest.kt",
+            "androidApp/src/test/kotlin/com/cinchrt/app/ui/editor/MiniIdeFlowUiTest.kt"
+          ],
+          "title": "Update & extend Android Workspace & Mini-IDE UI tests"
+        },
+        {
+          "acceptance_criteria": [
+            "AC-1",
+            "AC-2",
+            "AC-3",
+            "AC-4",
+            "AC-5",
+            "AC-6",
+            "AC-8",
+            "AC-9"
+          ],
+          "depends_on": [
+            "T-01",
+            "T-02",
+            "T-03"
+          ],
+          "id": "T-06",
+          "instructions": "Update Compose Desktop & Desktop App UI tests for SPEC-011's slim toolbars, single-column Models layout, collapsible Benchmark drawer/sheet with friendly names & KPI grid, and Workspace manage sheet.\n\nFiles owned:\n- composeApp/src/desktopTest/kotlin/com/cinchrt/app/ui/ComposeAppDesktopUiTest.kt\n- composeApp/src/desktopTest/kotlin/com/cinchrt/app/ui/GpuAcceleratorSetupBannerTest.kt\n- desktopApp/src/test/kotlin/com/cinchrt/desktop/ui/DesktopAppUiTest.kt\n\nSpecific updates & new regression assertions:\n1. ComposeAppDesktopUiTest.kt:\n   - expandedDesktopLayout_rendersAllFourDestinationsAndToolsModal:\n     * Assert global \"CinchRT \u2022 Models\", \"CinchRT \u2022 Chat\", \"CinchRT \u2022 Benchmark\", and \"CinchRT \u2022 Workspace\" titles are ABSENT (0 nodes) on all 4 tabs.\n     * On Models: assert models_expanded_layout + models_slim_toolbar + \"Curated Coding Catalog\" (remove obsolete \"Device & Model Storage\" assertion).\n     * On Benchmark: assert benchmark_expanded_layout + benchmark_slim_toolbar + \"Side-by-Side Comparison\", assert benchmark_controls_drawer is CLOSED by default (0 nodes), tap benchmark_toggle_controls_button, assert benchmark_controls_drawer + \"Hardware Benchmark Runner\" + run_benchmark_button are displayed.\n     * On Workspace: assert workspace_expanded_layout + workspace_slim_toolbar + workspace_selector_pill + workspace_manage_button + sub-tabs + \"Shell Runner\", assert Termux banner absent; click workspace_manage_button, assert workspace_manage_sheet + workspace_open_saf_button + \"Open Local Folder\".\n   - compactLayout_rendersSinglePaneAndSwitchesAllFourDestinations:\n     * Assert slim toolbars on all 4 tabs (remove \"Device & Model Storage\"); open benchmark_toggle_controls_button -> assert benchmark_controls_sheet + run_benchmark_button; open workspace_manage_button -> assert workspace_manage_sheet + workspace_open_saf_button + \"Open Local Folder\".\n   - platformUiActions_pickerCallbacksRouteToViewModelsWithoutAndroidDependencies:\n     * On Workspace, click workspace_manage_button before clicking workspace_open_saf_button; reopen workspace_manage_button (if auto-closed) to assert \"Local Folder\" and absence of \"TERMUX_POSIX\".\n   - benchmarkDesktopActions_copyJsonAndSaveViaDocumentOutputWriter:\n     * Verify benchmark_kpi_grid is displayed and fallback modelId renders cleanly when model is not installed. Also seed or test a matching installed model friendly displayName in an assertion confirming friendly name replaces raw ID.\n2. GpuAcceleratorSetupBannerTest.kt:\n   - Keep Models/Chat GPU banner state tests intact (gpu_dxc_setup_banner stays visible on Models including Ready state, hidden on Chat when Ready).\n   - In desktopCopyPolish_modelsAndWorkspaceDisplayDesktopLabels: click workspace_manage_button before asserting \"My Project (Local Folder)\" and \"Local Folder\" inside workspace_manage_sheet.\n   - Verify desktopCopyPolish_workspaceEmptyGitGuidanceAvoidsTermuxAndSafWording still passes (GitWorkflowCard sits at top of left pane on expanded).\n3. DesktopAppUiTest.kt:\n   - In desktopRoot_navigatesAcrossAllTabsStreamsChatOpensWorkspaceEditorRunsShellAndShutsDownCleanly:\n     * Assert models_slim_toolbar, benchmark_slim_toolbar (with benchmark_controls_drawer closed by default), benchmark_kpi_grid, workspace_slim_toolbar, workspace_selector_pill, workspace_manage_button.\n     * Open workspace_manage_button before clicking workspace_open_saf_button.\n   - In desktopRoot_dxcBannerFlow_rendersMissingProgressReadyAndHidesWhenNotApplicable: verify gpu_dxc_setup_banner remains visible on single-column Models including Ready state (\"Windows GPU Ready\").\n   - In desktopRoot_copyPolish_displaysLocalFileImportAndLocalFolderWithoutAndroidTerms: open workspace_manage_button -> click workspace_open_saf_button -> reopen workspace_manage_button (if auto-closed) to assert \"Local Folder\" and zero \"TERMUX_POSIX\".\n\nNote: Remember skiko.data.path in JAVA_TOOL_OPTIONS and \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline when running desktop tests under Windows sandbox.",
+          "owned_paths": [
+            "composeApp/src/desktopTest/kotlin/com/cinchrt/app/ui/ComposeAppDesktopUiTest.kt",
+            "composeApp/src/desktopTest/kotlin/com/cinchrt/app/ui/GpuAcceleratorSetupBannerTest.kt",
+            "desktopApp/src/test/kotlin/com/cinchrt/desktop/ui/DesktopAppUiTest.kt"
+          ],
+          "title": "Update & extend Compose Desktop & Desktop App UI tests"
+        }
+      ],
+      "wave_index": 2
+    }
+  ]
+}

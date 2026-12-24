@@ -144,12 +144,11 @@ class MiniIdeFlowUiTest {
                 vm.openSafFolder(treeUri, "CompactRepo")
             }
 
-            composeRule.onNodeWithTag("workspace_tab_files").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("workspace_tab_editor").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("workspace_tab_patch").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("workspace_tab_runner").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_editor").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_patch").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_runner").assertIsDisplayed()
 
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithText("src/Main.kt").fetchSemanticsNodes().isNotEmpty()
             }
@@ -205,7 +204,23 @@ class MiniIdeFlowUiTest {
                 composeRule.onAllNodesWithText("Existing.kt").fetchSemanticsNodes().isNotEmpty()
             }
 
-            // Create confined file src/NewHelper.kt via + New File dialog.
+            // Verify workspace_new_file_button and EmptyEditorCard editor_new_file_button show clean "New File".
+            composeRule.onNodeWithTag("workspace_new_file_button").assertTextContains("New File")
+            composeRule.onNodeWithTag("workspace_tab_editor").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("editor_new_file_button").assertTextContains("New File")
+            assertTrue(
+                composeRule.onAllNodesWithText("+ + New File", substring = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+            assertTrue(
+                composeRule.onAllNodesWithText("+ New File", substring = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+
+            // Create confined file src/NewHelper.kt via New File dialog.
             composeRule.onNodeWithTag("workspace_new_file_button").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("editor_new_file_dialog").assertIsDisplayed()
@@ -215,6 +230,12 @@ class MiniIdeFlowUiTest {
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithTag("editor_tab_src/NewHelper.kt").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("editor_new_file_button").assertTextContains("New File")
+            assertTrue(
+                composeRule.onAllNodesWithText("+ + New File", substring = true)
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
             val createdNode = rootDir.findChild("src")?.findChild("NewHelper.kt") as? InMemorySafNode
             assertNotNull(createdNode)
             assertEquals("", createdNode!!.readText())
@@ -286,7 +307,6 @@ class MiniIdeFlowUiTest {
                 vm.openSafFolder(treeUri, "LimitsRepo")
             }
 
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithText("Large.kt").fetchSemanticsNodes().isNotEmpty()
             }
@@ -295,7 +315,6 @@ class MiniIdeFlowUiTest {
             scenario.onActivity {
                 vm.openFileInEditor("Large.kt")
             }
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithTag("editor_large_file_banner").fetchSemanticsNodes().isNotEmpty()
             }
@@ -306,7 +325,6 @@ class MiniIdeFlowUiTest {
             scenario.onActivity {
                 vm.openFileInEditor("Binary.bin")
             }
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(0)
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithText("Binary", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
@@ -316,7 +334,6 @@ class MiniIdeFlowUiTest {
             scenario.onActivity {
                 vm.openFileInEditor("TooBig.txt")
             }
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(0)
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithText("exceeds", substring = true, ignoreCase = true)
                     .fetchSemanticsNodes().isNotEmpty()
@@ -531,7 +548,11 @@ class MiniIdeFlowUiTest {
                 vm.openSafFolder(treeUri, "CompactJumpRepo")
             }
 
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
+            composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_editor").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_patch").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_runner").assertIsDisplayed()
+
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithText("src/Items.kt").fetchSemanticsNodes().isNotEmpty()
             }
@@ -560,12 +581,11 @@ class MiniIdeFlowUiTest {
             composeRule.waitForIdle()
             assertEquals(2, vm.uiState.value.editorState.activeTab?.cursorLine)
 
-            composeRule.onNodeWithTag("workspace_tab_files").performScrollTo().performClick()
+            composeRule.onNodeWithTag("workspace_tab_files").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithTag("editor_pane").fetchSemanticsNodes().isEmpty()
             }
-            composeRule.onNodeWithTag("workspace_tab_editor").performScrollTo().performClick()
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
+            composeRule.onNodeWithTag("workspace_tab_editor").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithTag("editor_text_field").fetchSemanticsNodes().isNotEmpty()
             }
@@ -582,7 +602,7 @@ class MiniIdeFlowUiTest {
             )
 
             // A stale tick callback must not clear a newly queued jump while on another inspector tab.
-            composeRule.onNodeWithTag("workspace_tab_files").performScrollTo().performClick()
+            composeRule.onNodeWithTag("workspace_tab_files").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 composeRule.onAllNodesWithTag("editor_pane").fetchSemanticsNodes().isEmpty()
             }
@@ -596,8 +616,7 @@ class MiniIdeFlowUiTest {
             assertEquals("src/Items.kt", vm.uiState.value.editorJumpTabPath)
 
             // Returning to Editor applies the pending jump once and consumes it.
-            composeRule.onNodeWithTag("workspace_tab_editor").performScrollTo().performClick()
-            composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
+            composeRule.onNodeWithTag("workspace_tab_editor").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 val nodes = composeRule.onAllNodesWithTag("editor_text_field").fetchSemanticsNodes()
                 nodes.isNotEmpty() &&
@@ -742,7 +761,6 @@ class MiniIdeFlowUiTest {
                 composeRule.onNodeWithTag("workspace_new_file_button").assertIsDisplayed()
             } else {
                 composeRule.onNodeWithTag("workspace_compact_layout").assertIsDisplayed()
-                composeRule.onNodeWithTag("workspace_compact_layout").performScrollToIndex(5)
                 composeRule.waitUntil(timeoutMillis = 5_000L) {
                     composeRule.onAllNodesWithTag("editor_pane").fetchSemanticsNodes().isNotEmpty() &&
                         composeRule.onAllNodesWithTag("editor_tab_src/App.kt").fetchSemanticsNodes().isNotEmpty()

@@ -3,8 +3,11 @@ package com.cinchrt.app.ui.workspace
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -42,6 +45,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -111,6 +115,10 @@ class WorkspaceScreenUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_workspace").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
 
             composeRule.onNodeWithTag("workspace_health_banner").assertIsDisplayed()
             composeRule.onNodeWithText("Termux Not Installed").assertIsDisplayed()
@@ -189,6 +197,10 @@ class WorkspaceScreenUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_workspace").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
 
             composeRule.onNodeWithText("External Apps Disabled in Termux").assertIsDisplayed()
             composeRule.onNodeWithTag("workspace_copy_setup_button").performClick()
@@ -211,6 +223,10 @@ class WorkspaceScreenUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_workspace").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
 
             composeRule.onNodeWithTag("workspace_git_pat_button").performClick()
             composeRule.waitForIdle()
@@ -275,6 +291,10 @@ class WorkspaceScreenUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_workspace").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
 
             // Save PAT first so we can verify clone uses it safely without leaking.
             gitTokenStore.saveToken("ghp_TestCloneSecretToken123")
@@ -289,6 +309,12 @@ class WorkspaceScreenUiTest {
             composeRule.waitUntil(timeoutMillis = 5_000L) {
                 container.workspacesRepository.activeWorkspace.value?.displayName == "demo"
             }
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("workspace_manage_sheet").fetchSemanticsNodes().size,
+            )
 
             composeRule.onNodeWithTag("workspace_git_status_card").performScrollTo()
             composeRule.onNodeWithText("Staged: 0 • Unstaged: 1 • Untracked: 1").assertIsDisplayed()
@@ -464,11 +490,64 @@ class WorkspaceScreenUiTest {
             composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("workspace_expanded_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_selector_pill").assertTextContains("DemoRepo")
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
             composeRule.onNodeWithText("DemoRepo (SAF_TREE)").assertIsDisplayed()
+            composeRule.onNodeWithText("Done").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("workspace_tab_runner").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Recent Command History (1)").assertIsDisplayed()
             assertEquals(1, viewModelRef.uiState.value.commandHistory.size)
+        }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun compactMode_pinsSubTabsDirectlyBelowSlimToolbarAndOpensManageSheet() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("nav_workspace").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("workspace_slim_toolbar").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_selector_pill").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_manage_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_editor").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_patch").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_runner").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_compact_layout").assertIsDisplayed()
+
+            val toolbarBounds = composeRule.onNodeWithTag("workspace_slim_toolbar")
+                .fetchSemanticsNode()
+                .boundsInRoot
+            val tabBounds = composeRule.onNodeWithTag("workspace_tab_files")
+                .fetchSemanticsNode()
+                .boundsInRoot
+            assertTrue(
+                "Sub-tabs must sit immediately below workspace_slim_toolbar above the fold",
+                tabBounds.top >= toolbarBounds.bottom - 1f &&
+                    (tabBounds.top - toolbarBounds.bottom) < 24f,
+            )
+
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("workspace_manage_sheet").fetchSemanticsNodes().size,
+            )
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_health_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_open_saf_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_clone_repo_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_git_pat_button").assertIsDisplayed()
         }
     }
 
