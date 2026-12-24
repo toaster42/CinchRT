@@ -7,10 +7,7 @@ import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.ModelTraining
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
@@ -23,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.window.core.layout.WindowSizeClass
 import com.cinchrt.app.ui.benchmark.BenchmarkScreen
 import com.cinchrt.app.ui.benchmark.BenchmarkViewModel
@@ -47,7 +43,6 @@ enum class CinchRtDestination(
     WORKSPACE("Workspace", Icons.Outlined.FolderOpen, "nav_workspace"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CinchRtApp(
     modelsViewModel: ModelsViewModel,
@@ -86,21 +81,7 @@ fun CinchRtApp(
             }
         },
     ) {
-        Scaffold(
-            topBar = {
-                if (currentDestination != CinchRtDestination.CHAT) {
-                    CenterAlignedTopAppBar(
-                        title = {
-                            Text(
-                                text = "CinchRT • ${currentDestination.label}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        },
-                    )
-                }
-            },
-        ) { innerPadding ->
+        Scaffold { innerPadding ->
             val contentModifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)

@@ -1,6 +1,8 @@
 package com.cinchrt.app.ui.models
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,22 +12,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SaveAlt
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -51,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -135,29 +135,54 @@ fun ModelsScreen(
         launchModelExportPicker(suggestedFilename)
     }
 
-    if (isExpanded) {
-        Row(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("models_expanded_layout")
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            LazyColumn(
-                modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
+    Column(modifier = modifier.fillMaxSize()) {
+        ModelsSlimToolbar(
+            uiState = uiState,
+            onImportModel = launchSafImport,
+            onOpenHfTokenModal = { showHfTokenDialog = true },
+            onCleanPartials = viewModel::cleanPartialDownloads,
+        )
+
+        if (!uiState.statusMessage.isNullOrBlank() || !uiState.errorMessage.isNullOrBlank()) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                item {
-                    DeviceAndStorageHeaderCard(
-                        uiState = uiState,
-                        onCleanPartials = viewModel::cleanPartialDownloads,
-                        onOpenHfTokenModal = { showHfTokenDialog = true },
-                        onImportSafModel = launchSafImport,
+                Box(
+                    modifier = (if (isExpanded) Modifier.widthIn(max = 920.dp) else Modifier)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                ) {
+                    StatusAndErrorBanners(
+                        statusMessage = uiState.statusMessage,
+                        errorMessage = uiState.errorMessage,
+                        onDismiss = viewModel::clearMessages,
                     )
                 }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
+                modifier = if (isExpanded) {
+                    Modifier
+                        .widthIn(max = 920.dp)
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .testTag("models_expanded_layout")
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .testTag("models_compact_layout")
+                },
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
                     item(key = "gpu_dxc_setup_banner") {
                         GpuAcceleratorSetupBanner(
@@ -167,14 +192,7 @@ fun ModelsScreen(
                         )
                     }
                 }
-                item {
-                    StatusAndErrorBanners(
-                        statusMessage = uiState.statusMessage,
-                        errorMessage = uiState.errorMessage,
-                        onDismiss = viewModel::clearMessages,
-                    )
-                }
-                item {
+                item(key = "installed_models_header") {
                     Text(
                         text = "Installed Models (${uiState.installedModels.size})",
                         style = MaterialTheme.typography.titleMedium,
@@ -182,11 +200,11 @@ fun ModelsScreen(
                     )
                 }
                 if (uiState.installedModels.isEmpty()) {
-                    item {
+                    item(key = "installed_models_empty") {
                         EmptyInstalledModelsCard()
                     }
                 } else {
-                    items(uiState.installedModels, key = { it.record.id }) { item ->
+                    items(uiState.installedModels, key = { "inst_${it.record.id}" }) { item ->
                         InstalledModelCard(
                             item = item,
                             supportsTermuxSetup = platformUiActions.supportsTermuxSetup,
@@ -198,26 +216,25 @@ fun ModelsScreen(
                         )
                     }
                 }
-            }
-
-            LazyColumn(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-            ) {
-                item {
-                    Text(
-                        text = "Curated Coding Catalog",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                item(key = "models_section_divider") {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 4.dp),
                     )
-                    Text(
-                        text = "Mobile-viable 2B–9B models plus experimental 26B MoE with RAM compatibility checks.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                }
+                item(key = "catalog_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Curated Coding Catalog",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Mobile-viable 2B–9B models plus experimental 26B MoE with RAM compatibility checks.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 items(uiState.catalogItems, key = { it.entry.id }) { item ->
                     CatalogModelCard(
@@ -234,188 +251,6 @@ fun ModelsScreen(
                             item.installedRecord?.let(onOpenModelInChat)
                         },
                     )
-                }
-            }
-        }
-    } else {
-        LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("models_compact_layout"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                DeviceAndStorageHeaderCard(
-                    uiState = uiState,
-                    onCleanPartials = viewModel::cleanPartialDownloads,
-                    onOpenHfTokenModal = { showHfTokenDialog = true },
-                    onImportSafModel = launchSafImport,
-                )
-            }
-            if (uiState.gpuSetupState !is GpuAcceleratorSetupState.NotApplicable) {
-                item(key = "gpu_dxc_setup_banner") {
-                    GpuAcceleratorSetupBanner(
-                        state = uiState.gpuSetupState,
-                        onStartDownload = viewModel::startGpuSetupDownload,
-                        onCancelDownload = viewModel::cancelGpuSetupDownload,
-                    )
-                }
-            }
-            item {
-                StatusAndErrorBanners(
-                    statusMessage = uiState.statusMessage,
-                    errorMessage = uiState.errorMessage,
-                    onDismiss = viewModel::clearMessages,
-                )
-            }
-            if (uiState.installedModels.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "Installed Models (${uiState.installedModels.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                items(uiState.installedModels, key = { "inst_${it.record.id}" }) { item ->
-                    InstalledModelCard(
-                        item = item,
-                        supportsTermuxSetup = platformUiActions.supportsTermuxSetup,
-                        exportingModelId = uiState.exportingModelId,
-                        exportProgress = uiState.exportProgress,
-                        onUseInChat = { onOpenModelInChat(item.record) },
-                        onExport = { launchSafExport(item.record) },
-                        onDelete = { viewModel.deleteInstalledModel(item.record.id) },
-                    )
-                }
-                item { HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp)) }
-            }
-            item {
-                Text(
-                    text = "Curated Coding Catalog",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            items(uiState.catalogItems, key = { it.entry.id }) { item ->
-                CatalogModelCard(
-                    item = item,
-                    onDownload = { viewModel.requestDownload(item.entry) },
-                    onPause = { viewModel.pauseDownload(item.entry.id) },
-                    onResume = { viewModel.resumeDownload(item.entry) },
-                    onCancel = { viewModel.cancelDownload(item.entry.id) },
-                    onDelete = {
-                        val idToDelete = item.installedRecord?.id ?: item.entry.id
-                        viewModel.deleteInstalledModel(idToDelete)
-                    },
-                    onUseInChat = {
-                        item.installedRecord?.let(onOpenModelInChat)
-                    },
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DeviceAndStorageHeaderCard(
-    uiState: ModelsUiState,
-    onCleanPartials: () -> Unit,
-    onOpenHfTokenModal: () -> Unit,
-    onImportSafModel: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = "Device & Model Storage",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Memory,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Column {
-                        Text(
-                            text = "Total RAM: ${uiState.deviceTotalRamMb} MB",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = "Available: ${uiState.deviceAvailableRamMb} MB",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Storage,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "Models: ${formatBytes(uiState.storageUsage.installedBytes)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = "Partials: ${formatBytes(uiState.storageUsage.partialBytes)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilledTonalButton(
-                    onClick = onImportSafModel,
-                    enabled = !uiState.isImporting,
-                    modifier = Modifier.testTag("saf_import_button"),
-                ) {
-                    Icon(Icons.Outlined.FileOpen, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (uiState.isImporting) "Importing…" else "Import .litertlm")
-                }
-
-                OutlinedButton(
-                    onClick = onOpenHfTokenModal,
-                    modifier = Modifier.testTag("hf_token_button"),
-                ) {
-                    Icon(Icons.Outlined.Key, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (uiState.hasHfToken) "HF Token (Saved)" else "HF Token")
-                }
-
-                OutlinedButton(
-                    onClick = onCleanPartials,
-                    modifier = Modifier.testTag("clean_partials_button"),
-                ) {
-                    Icon(Icons.Outlined.CleaningServices, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Clean Partial Downloads")
                 }
             }
         }
@@ -481,6 +316,7 @@ private fun EmptyInstalledModelsCard() {
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Text(
             text = "No models installed yet. Download a curated coding model or import a local .litertlm file.",
@@ -504,7 +340,13 @@ private fun InstalledModelCard(
 ) {
     val record = item.record
     val isExportingThisModel = exportingModelId == record.id
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -526,11 +368,14 @@ private fun InstalledModelCard(
                         "Catalog Download"
                     }
                     Text(
-                        text = "$sourceLabel • ${formatBytes(record.fileSizeBytes)} • SHA ${record.sha256.take(10)}…",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "$sourceLabel · ${formatBytes(record.fileSizeBytes)} · SHA ${record.sha256.take(10)}…",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 RamBadgeChip(item.ramCompatibility)
             }
             if (isExportingThisModel) {
@@ -585,7 +430,6 @@ private fun InstalledModelCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CatalogModelCard(
     item: CatalogModelUiItem,
@@ -599,11 +443,24 @@ private fun CatalogModelCard(
     val entry = item.entry
     val progress = item.downloadProgress
     val isInstalled = item.installedRecord != null
+    val metadataLine = buildString {
+        append("${entry.parameterCountLabel} · ${entry.quantization} · ${formatBytes(entry.fileSizeBytes)} · ~${entry.estimatedRamMb} MB RAM")
+        if (entry.supportedBackends.isNotEmpty()) {
+            append(" · ${entry.supportedBackends.joinToString("/") { it.name }}")
+        }
+        if (entry.requiresHfToken) {
+            append(" · HF PAT")
+        }
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("catalog_card_${entry.id}"),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -614,18 +471,37 @@ private fun CatalogModelCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = entry.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(
-                        text = "${entry.parameterCountLabel} • ${entry.quantization} • ${formatBytes(entry.fileSizeBytes)} • ~${entry.estimatedRamMb} MB RAM",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (entry.requiresHfToken) {
+                            Icon(
+                                imageVector = Icons.Outlined.Key,
+                                contentDescription = "Requires Hugging Face PAT",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                        Text(
+                            text = metadataLine,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 RamBadgeChip(item.ramCompatibility)
             }
 
@@ -633,25 +509,6 @@ private fun CatalogModelCard(
                 text = entry.description,
                 style = MaterialTheme.typography.bodyMedium,
             )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                entry.supportedBackends.forEach { backend ->
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(backend.name) },
-                    )
-                }
-                if (entry.requiresHfToken) {
-                    AssistChip(
-                        onClick = {},
-                        leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null) },
-                        label = { Text("HF PAT Gated") },
-                    )
-                }
-            }
 
             if (progress != null && !isInstalled) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

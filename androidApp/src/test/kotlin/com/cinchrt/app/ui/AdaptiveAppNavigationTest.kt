@@ -1,6 +1,7 @@
 package com.cinchrt.app.ui
 
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -26,12 +27,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -89,9 +92,21 @@ class AdaptiveAppNavigationTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("shell_compact").assertIsDisplayed()
             composeRule.onNodeWithTag("models_compact_layout").assertIsDisplayed()
-            composeRule.onNodeWithText("CinchRT • Models").assertIsDisplayed()
-            composeRule.onNodeWithText("Device & Model Storage").assertIsDisplayed()
+            composeRule.onNodeWithTag("models_slim_toolbar").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Models").fetchSemanticsNodes().size,
+            )
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("Device & Model Storage").fetchSemanticsNodes().size,
+            )
             composeRule.onNodeWithText("Gemma 4 E2B IT (INT4)").assertIsDisplayed()
+            composeRule.onAllNodesWithText("Recommended").onFirst().assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("HF PAT Gated").fetchSemanticsNodes().size,
+            )
 
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
@@ -107,11 +122,57 @@ class AdaptiveAppNavigationTest {
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("benchmark_compact_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("benchmark_slim_toolbar").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Benchmark").fetchSemanticsNodes().size,
+            )
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("benchmark_controls_sheet").fetchSemanticsNodes().size,
+            )
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_controls_sheet").assertIsDisplayed()
             composeRule.onNodeWithTag("run_benchmark_button").assertIsDisplayed()
+            composeRule.onNodeWithText("Done").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("nav_workspace").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_slim_toolbar").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_selector_pill").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_manage_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_editor").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_patch").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_tab_runner").assertIsDisplayed()
             composeRule.onNodeWithTag("workspace_compact_layout").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Workspace").fetchSemanticsNodes().size,
+            )
+            val toolbarBounds = composeRule.onNodeWithTag("workspace_slim_toolbar")
+                .fetchSemanticsNode()
+                .boundsInRoot
+            val tabBounds = composeRule.onNodeWithTag("workspace_tab_files")
+                .fetchSemanticsNode()
+                .boundsInRoot
+            assertTrue(
+                "Sub-tabs must sit immediately below workspace_slim_toolbar",
+                tabBounds.top >= toolbarBounds.bottom - 1f &&
+                    (tabBounds.top - toolbarBounds.bottom) < 24f,
+            )
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("workspace_manage_sheet").fetchSemanticsNodes().size,
+            )
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
             composeRule.onNodeWithTag("workspace_health_banner").assertIsDisplayed()
             composeRule.onNodeWithTag("workspace_open_saf_button").assertIsDisplayed()
         }
@@ -124,9 +185,21 @@ class AdaptiveAppNavigationTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("shell_expanded").assertIsDisplayed()
             composeRule.onNodeWithTag("models_expanded_layout").assertIsDisplayed()
-            // Left and right panes visible simultaneously on unfolded 840dp layout.
-            composeRule.onNodeWithText("Device & Model Storage").assertIsDisplayed()
+            composeRule.onNodeWithTag("models_slim_toolbar").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Models").fetchSemanticsNodes().size,
+            )
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("Device & Model Storage").fetchSemanticsNodes().size,
+            )
             composeRule.onNodeWithText("Curated Coding Catalog").assertIsDisplayed()
+            composeRule.onAllNodesWithText("Recommended").onFirst().assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("HF PAT Gated").fetchSemanticsNodes().size,
+            )
 
             composeRule.onNodeWithTag("nav_chat").performClick()
             composeRule.waitForIdle()
@@ -135,6 +208,10 @@ class AdaptiveAppNavigationTest {
             composeRule.onNodeWithTag("chat_telemetry_banner").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_composer_input").assertIsDisplayed()
             composeRule.onNodeWithTag("chat_model_pill").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Chat").fetchSemanticsNodes().size,
+            )
             assertEquals(
                 0,
                 composeRule.onAllNodesWithTag("chat_runtime_inspector").fetchSemanticsNodes().size,
@@ -153,16 +230,43 @@ class AdaptiveAppNavigationTest {
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("benchmark_expanded_layout").assertIsDisplayed()
-            composeRule.onNodeWithText("Hardware Benchmark Runner").assertIsDisplayed()
+            composeRule.onNodeWithTag("benchmark_slim_toolbar").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Benchmark").fetchSemanticsNodes().size,
+            )
             composeRule.onNodeWithText("Side-by-Side Comparison").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("benchmark_controls_drawer").fetchSemanticsNodes().size,
+            )
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_controls_drawer").assertIsDisplayed()
+            composeRule.onNodeWithText("Hardware Benchmark Runner").assertIsDisplayed()
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+            composeRule.waitForIdle()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithTag("benchmark_controls_drawer").fetchSemanticsNodes().size,
+            )
 
             composeRule.onNodeWithTag("nav_workspace").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("workspace_expanded_layout").assertIsDisplayed()
-            composeRule.onNodeWithTag("workspace_health_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_slim_toolbar").assertIsDisplayed()
+            assertEquals(
+                0,
+                composeRule.onAllNodesWithText("CinchRT • Workspace").fetchSemanticsNodes().size,
+            )
             composeRule.onNodeWithTag("workspace_tab_files").assertIsDisplayed()
             composeRule.onNodeWithTag("workspace_tab_patch").assertIsDisplayed()
             composeRule.onNodeWithTag("workspace_tab_runner").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_health_banner").assertIsDisplayed()
         }
     }
 

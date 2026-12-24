@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -241,6 +242,9 @@ class GpuAcceleratorSetupBannerTest {
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_manage_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("My Project (Local Folder)").assertIsDisplayed()
         composeRule.onNodeWithText("Local Folder").assertIsDisplayed()
         assertTrue(
@@ -310,6 +314,13 @@ class GpuAcceleratorSetupBannerTest {
         // 2. Missing -> displays title, license notice, and download button
         gpuController.setState(GpuAcceleratorSetupState.Missing(estimatedDownloadMb = 31))
         composeRule.waitForIdle()
+        if (composeRule.onAllNodesWithTag("models_expanded_layout").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("models_expanded_layout").performScrollToIndex(0)
+            composeRule.waitForIdle()
+        } else if (composeRule.onAllNodesWithTag("models_compact_layout").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("models_compact_layout").performScrollToIndex(0)
+            composeRule.waitForIdle()
+        }
         composeRule.onNodeWithTag("gpu_dxc_setup_banner").assertIsDisplayed()
         composeRule.onNodeWithText("Windows GPU Acceleration").assertIsDisplayed()
         composeRule.onNodeWithText("LICENSE-MS.txt", substring = true).assertIsDisplayed()

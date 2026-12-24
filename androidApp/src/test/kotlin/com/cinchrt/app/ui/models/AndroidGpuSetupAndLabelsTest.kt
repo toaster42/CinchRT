@@ -1,6 +1,7 @@
 package com.cinchrt.app.ui.models
 
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -33,6 +34,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -138,6 +140,10 @@ class AndroidGpuSetupAndLabelsTest {
             composeRule.onNodeWithTag("nav_workspace").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("workspace_expanded_layout").assertIsDisplayed()
+            composeRule.onNodeWithTag("workspace_manage_button").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("workspace_manage_sheet").assertIsDisplayed()
             composeRule.onNodeWithText("demo-ws (TERMUX_POSIX)").assertIsDisplayed()
             composeRule.onNodeWithText("TERMUX_POSIX").assertIsDisplayed()
         }

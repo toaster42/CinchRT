@@ -1,0 +1,8 @@
+{
+    "runId":  "RUN-20261224-001",
+    "specPath":  "factory/specs/SPEC-011-tabs-ui-redesign.md",
+    "specSha256":  "38bedf36c1b4e16de30d232b87d3a837a74ae58467d4dfd84860630972d1e7a8",
+    "targetProject":  ".",
+    "approvedAtUtc":  "2026-12-24T08:10:32Z",
+    "approvedBy":  "user"
+}

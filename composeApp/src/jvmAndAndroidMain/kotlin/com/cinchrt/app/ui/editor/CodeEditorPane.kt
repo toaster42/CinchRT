@@ -261,7 +261,7 @@ private fun EmptyEditorCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("+ New File")
+                Text("New File")
             }
         }
     }
@@ -358,7 +358,13 @@ private fun EditorTabStrip(
                 .heightIn(min = 34.dp)
                 .testTag("editor_new_file_button"),
         ) {
-            Text("+ New File", style = MaterialTheme.typography.labelMedium)
+            Icon(
+                imageVector = Icons.Outlined.Add,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("New File", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

@@ -118,6 +118,8 @@ class BenchmarkHighRamTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_benchmark").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
+            composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("run_benchmark_button").performClick()
             composeRule.waitForIdle()
@@ -153,6 +155,8 @@ class BenchmarkHighRamTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_benchmark").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
             composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("run_benchmark_button").performClick()
@@ -224,6 +228,8 @@ class BenchmarkHighRamTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("nav_benchmark").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("benchmark_toggle_controls_button").performClick()
             composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("run_benchmark_button").performClick()
