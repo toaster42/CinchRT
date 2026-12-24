@@ -48,11 +48,56 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
 
+      - name: Resolve Android version from release tag
+        id: version
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG="${EVENT_TAG:-$INPUT_TAG}"
+          ANDROID_VERSION_NAME="0.1.0"
+          ANDROID_VERSION_CODE="1"
+
+          if [ -n "$TAG" ]; then
+            CANDIDATE="${TAG#[vV]}"
+            if [[ ! "$CANDIDATE" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "Release tag '$TAG' must be semver-like vMAJOR.MINOR.PATCH to set Android versionName/versionCode." >&2
+              exit 1
+            fi
+
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+
+            if (( MINOR > 999 || PATCH > 999 )); then
+              echo "Release tag '$TAG' minor and patch components must be <= 999 for Android versionCode." >&2
+              exit 1
+            fi
+
+            CODE=$(( MAJOR * 1000000 + MINOR * 1000 + PATCH ))
+            if (( CODE <= 0 || CODE > 2100000000 )); then
+              echo "Release tag '$TAG' produces invalid Android versionCode $CODE." >&2
+              exit 1
+            fi
+
+            ANDROID_VERSION_NAME="$CANDIDATE"
+            ANDROID_VERSION_CODE="$CODE"
+          fi
+
+          echo "android_version_name=${ANDROID_VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "android_version_code=${ANDROID_VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
       - name: Run tests and build Static-Key Debug APK
+        env:
+          ANDROID_VERSION_NAME: ${{ steps.version.outputs.android_version_name }}
+          ANDROID_VERSION_CODE: ${{ steps.version.outputs.android_version_code }}
         run: |
           test -f androidApp/debug.keystore
           chmod +x ./gradlew
-          ./gradlew :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:assembleDebug --no-daemon
+          ./gradlew :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:assembleDebug \
+            "-Pcinchrt.androidVersionName=${ANDROID_VERSION_NAME}" \
+            "-Pcinchrt.androidVersionCode=${ANDROID_VERSION_CODE}" \
+            --no-daemon
 
       - name: Package Debug APK and SHA-256 checksum
         id: package
@@ -104,6 +149,8 @@ jobs:
           APK_PATH: ${{ steps.package.outputs.apk_path }}
           SHA_PATH: ${{ steps.package.outputs.sha_path }}
           RELEASE_TAG: ${{ steps.package.outputs.release_tag }}
+          ANDROID_VERSION_NAME: ${{ steps.version.outputs.android_version_name }}
+          ANDROID_VERSION_CODE: ${{ steps.version.outputs.android_version_code }}
         run: |
           APK_FILE="$(basename "$APK_PATH")"
           SHA_VALUE="$(awk '{print $1}' "$SHA_PATH")"
@@ -116,6 +163,7 @@ jobs:
             echo ""
             echo "### Artifact & Integrity Verification"
             echo "- **APK:** \`${APK_FILE}\`"
+            echo "- **App Version:** \`${ANDROID_VERSION_NAME}\` (versionCode \`${ANDROID_VERSION_CODE}\`)"
             echo "- **SHA-256:** \`${SHA_VALUE}\` (verify with \`sha256sum -c ${APK_FILE}.sha256\`)"
             if [ -n "$RELEASE_TAG" ]; then
               echo "- **Attached Release Tag:** \`${RELEASE_TAG}\`"

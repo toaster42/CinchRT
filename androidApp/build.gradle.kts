@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val androidVersionName = providers.gradleProperty("cinchrt.androidVersionName").orElse("0.1.0").get()
+val androidVersionCode = providers.gradleProperty("cinchrt.androidVersionCode").orElse("1").map { it.toInt() }.get()
+require(androidVersionCode > 0) { "cinchrt.androidVersionCode must be a positive integer, got $androidVersionCode" }
+
 android {
     namespace = "com.cinchrt.app"
     compileSdk {
@@ -16,8 +20,8 @@ android {
         applicationId = "com.cinchrt.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = androidVersionCode
+        versionName = androidVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
