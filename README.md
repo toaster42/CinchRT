@@ -13,11 +13,19 @@
 
 **CinchRT** brings full agentic software development to mobile devices. Built around a local-first architecture using **LiteRT** (inspired by the on-device runtime patterns of Google Edge Gallery), CinchRT lets developers inspect repositories, plan changes, apply diffs, and run tests directly from their phone or foldable—without requiring a constant cloud connection.
 
-When heavier reasoning or remote orchestration is needed, CinchRT is designed to seamlessly bridge to optional cloud fallbacks and remote orchestrators, keeping your mobile device as the primary control center.
+Chat starts in Local on Android and Desktop. You can explicitly select an OpenAI-compatible text server without installing a model. There is no automatic fallback.
 
 > **Project Status:** Active Development — Phases 1, 1.5, 2, 3A (Agentic Loop, HITL Gates, Thinking/Tool Timelines & Web Tools), and 3B-1 (MCP Client & Custom Tools) implemented; next up: Phase 3B-2 (Mini-IDE / `SPEC-007`).
 
 ---
+
+## Optional API Chat
+
+Open **Models → API settings**. Enter a base URL such as `https://api.example.org/v1`, your server’s model ID and an optional bearer key. Save, then choose **API → Use API** in Chat. Saving makes no inference request. The selected server receives your messages and prior successful replies in this API conversation and may charge for them. Local drafts, workspace data and agent tools stay separate.
+
+For a server on this device use `http://127.0.0.1:8080/v1`. A phone needs the workstation’s private IPv4 address, for example `http://192.168.1.20:8080/v1`. Android LAN support awaits physical device verification. Prefer HTTPS. With HTTP, anyone on the network path can read or change messages and see the key.
+
+Only streaming Chat Completions text is supported. Requests are limited to 1 MiB, events to 256 KiB and responses to 4 MiB. See [API setup and troubleshooting](docs/DEVELOPER_SETUP.md#optional-api-chat).
 
 ## Getting Started / Developer Setup
 
@@ -34,7 +42,7 @@ New contributors and testers should start with the **[Developer Setup Guide](doc
 ### On-Device Inference & Model Management
 * **LiteRT Acceleration:** Hardware-accelerated local inference leveraging mobile **GPU and NPU** delegates (`Auto` defaults to `GPU -> NPU -> CPU` with automatic fallback).
 * **In-App Model Manager:** Browse, download, and manage quantized coding models directly inside the app, with Android SAF `.litertlm` import/export and Keystore-protected Hugging Face PATs.
-* **Hybrid Fallbacks (Planned — Phase 4):** Local-first execution with planned support for routing complex tasks to remote/cloud models or external orchestrators.
+* **Optional API Chat (Phase 4):** Explicit selection of one streaming Chat Completions server.
 
 ### Agentic Coding & Safety
 * **Tool Calling, MCP & Custom Tools:** Built-in coding tools, connectivity-aware **web search & URL retrieval** (`web_search`, `fetch_url`) with hardened IANA SSRF/DNS-pinning protections, **Model Context Protocol (MCP)** client support (Termux stdio + Streamable HTTP/SSE), and user-defined custom tools.
@@ -127,6 +135,7 @@ While CinchRT is intended to support a range of Android devices and LiteRT-compa
 - [ ] Implement backing mini-IDE (file explorer + code viewer/editor) (Phase 3B-2 / `SPEC-007`)
 
 ### Phase 4: Hybrid Cloud & Adaptive Polish
+- [ ] Manual API Chat implemented, pending Android LAN hardware verification (SPEC-012)
 - [ ] Add optional remote/cloud model fallbacks and orchestrator hooks
 - [ ] Refine dual-pane / unfolded layouts for foldables and tablets
 

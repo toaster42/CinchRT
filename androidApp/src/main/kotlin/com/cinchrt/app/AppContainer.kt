@@ -247,6 +247,7 @@ class AppContainer internal constructor(
                 scope = appScope,
             )
             val chatSessionController = createChatSessionController(
+                context = appContext,
                 engine = inferenceEngine,
                 scope = appScope,
                 dynamicToolRegistryManager = dynamicToolRegistryManager,
@@ -329,6 +330,7 @@ class AppContainer internal constructor(
             modelFileTransfer: ModelFileTransfer? = null,
             workspaceFolderBridge: WorkspaceFolderBridge? = null,
             documentOutputWriter: DocumentOutputWriter? = null,
+            chatApi: com.cinchrt.shared.chat.ChatCompletionClient? = null,
         ): AppContainer {
             val appContext = context.applicationContext ?: context
             filesDir.mkdirs()
@@ -423,6 +425,8 @@ class AppContainer internal constructor(
                 scope = appScope,
             )
             val chatSessionController = createChatSessionController(
+                chatApi = chatApi,
+                context = appContext,
                 engine = inferenceEngine,
                 scope = appScope,
                 dynamicToolRegistryManager = dynamicToolRegistryManager,
@@ -509,12 +513,18 @@ class AppContainer internal constructor(
         }
 
         private fun createChatSessionController(
+            chatApi: com.cinchrt.shared.chat.ChatCompletionClient? = null,
+            context: Context,
             engine: InferenceEngine,
             scope: CoroutineScope,
             dynamicToolRegistryManager: DynamicToolRegistryManager,
             connectivityProvider: NetworkConnectivityProvider,
             workspacesRepository: WorkspacesRepository,
         ): ChatSessionController = ChatSessionController(
+            api = chatApi ?: com.cinchrt.app.chat.HttpChatClient(
+                com.cinchrt.app.chat.AndroidConnectionStore(context),
+                com.cinchrt.app.chat.AndroidLanTransport,
+            ),
             engine = engine,
             scope = scope,
             toolRegistryProvider = { dynamicToolRegistryManager.currentRegistry() },
@@ -592,6 +602,7 @@ internal class CinchRtViewModelFactory(
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T = when {
         modelClass.isAssignableFrom(ModelsViewModel::class.java) -> ModelsViewModel(
+            chat = container.chatSessionController,
             catalogEntries = container.catalogEntries,
             ramClassifier = container.ramCompatibilityClassifier,
             memoryMonitor = container.memoryMonitor,

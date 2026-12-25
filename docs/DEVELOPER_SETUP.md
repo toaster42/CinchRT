@@ -4,6 +4,18 @@ This guide covers setting up a local development environment, running tests/lint
 
 ---
 
+## Optional API Chat
+
+1. Open **Models → API settings** on Android or Desktop, or use **API settings** in an unconfigured Chat. No installed model is required.
+2. For hosted use, enter `https://api.example.org/proxy/v1`, replace `example-model` with the server’s exact model ID and enter a bearer key if required. Include the version prefix. CinchRT appends `/chat/completions` once.
+3. For a local server listening on port 8080, use `http://127.0.0.1:8080/v1` and the served model ID. On a phone, loopback reaches the phone. To reach a workstation, bind the server to its private interface, allow the phone through its firewall and use a literal address such as `http://192.168.1.20:8080/v1`. Android LAN streaming is provisional pending a physical device test.
+4. **Save** stores one protected connection without contacting the provider. Choose **Chat → API**, check the full URL and model, then select **Use API**. The server receives the current message and previous successful messages and replies from this conversation. Charges may apply. Local chats, agent tools, benchmarks, thinking settings and workspace content stay local. Text you paste is sent.
+5. **Stop** preserves partial output but excludes the exchange from future requests. **Clear Chat** clears this conversation. **Local** restores your local draft and transcript. Each launch starts in Local. To edit or forget, return to Models. Confirming either discards the API draft and transcript. A blank key retains a saved key only for the same URL. Select **Clear saved key** to remove it.
+
+Prefer HTTPS with a trusted certificate. Plain HTTP requires explicit activation and permits only localhost, 127.0.0.1, [::1] or dotted IPv4 in 10/8, 172.16/12 and 192.168/16. Anyone on the network path can read or modify messages and see any key. Use HTTPS for DNS names on a LAN. Check local network permissions if access is denied. Redirects and proxies are disabled.
+
+The endpoint must accept a streaming Chat Completions POST and send UTF-8 SSE text in choice zero with a final `[DONE]` or normal stop and clean close. Tool requests, attachments, discovery and the Responses API are unsupported. Check the key on 401/403, URL prefix and model on 404, and wait after 429 or server errors. No automatic retry occurs. Check connectivity after 15 seconds connecting or 90 seconds idle. Clear Chat or shorten your prompt above 1 MiB encoded. Ask for shorter answers if an event exceeds 256 KiB or a response exceeds 4 MiB.
+
 ## 1. Prerequisites & Toolchain Versions
 
 CinchRT is a Kotlin Multiplatform (`:shared`) + Jetpack Compose Material 3 Adaptive (`:androidApp`) project with the following pinned toolchain (`gradle/libs.versions.toml`, `androidApp/build.gradle.kts`, `shared/build.gradle.kts`):

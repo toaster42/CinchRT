@@ -1,0 +1,136 @@
+{
+  "stack_profile": {
+    "platform": "Gradle 9.3.1, Android and Desktop KMP",
+    "commands": {
+      "typecheck": ":shared:jvmTestClasses :jvm-services:testClasses :composeApp:desktopTestClasses :desktopApp:testClasses :androidApp:compileDebugUnitTestKotlin",
+      "test": ":shared:jvmTest :jvm-services:test :composeApp:desktopTest :desktopApp:test :androidApp:testDebugUnitTest",
+      "build": ":androidApp:assembleDebug",
+      "lint": ":androidApp:lintDebug"
+    }
+  },
+  "execution": "sequential",
+  "tasks": [
+    {
+      "id": "T-01",
+      "wave": 1,
+      "paths": [
+        "androidApp/**",
+        "gradle/libs.versions.toml"
+      ],
+      "criteria": [
+        "AC-3",
+        "AC-11"
+      ],
+      "depends_on": [
+        "Gate1"
+      ]
+    },
+    {
+      "id": "T-02",
+      "wave": 2,
+      "paths": [
+        "shared/src/**"
+      ],
+      "criteria": [
+        "AC-1",
+        "AC-6",
+        "AC-7",
+        "AC-9"
+      ],
+      "depends_on": [
+        "T-01"
+      ]
+    },
+    {
+      "id": "T-03",
+      "wave": 3,
+      "paths": [
+        "jvm-services/**"
+      ],
+      "criteria": [
+        "AC-2",
+        "AC-3",
+        "AC-5",
+        "AC-7",
+        "AC-8",
+        "AC-11"
+      ],
+      "depends_on": [
+        "T-02"
+      ]
+    },
+    {
+      "id": "T-04",
+      "wave": 3,
+      "paths": [
+        "composeApp/**"
+      ],
+      "criteria": [
+        "AC-1",
+        "AC-2",
+        "AC-4",
+        "AC-6",
+        "AC-9"
+      ],
+      "depends_on": [
+        "T-02"
+      ]
+    },
+    {
+      "id": "T-05",
+      "wave": 4,
+      "paths": [
+        "androidApp/**"
+      ],
+      "criteria": [
+        "AC-2",
+        "AC-4",
+        "AC-11"
+      ],
+      "depends_on": [
+        "T-03",
+        "T-04"
+      ]
+    },
+    {
+      "id": "T-06",
+      "wave": 4,
+      "paths": [
+        "desktopApp/**"
+      ],
+      "criteria": [
+        "AC-2",
+        "AC-11"
+      ],
+      "depends_on": [
+        "T-03",
+        "T-04"
+      ]
+    },
+    {
+      "id": "T-07",
+      "wave": 5,
+      "paths": [
+        "README.md",
+        "docs/DEVELOPER_SETUP.md"
+      ],
+      "criteria": [
+        "AC-1",
+        "AC-2",
+        "AC-3",
+        "AC-4",
+        "AC-5",
+        "AC-6",
+        "AC-7",
+        "AC-8",
+        "AC-9",
+        "AC-10",
+        "AC-11"
+      ],
+      "depends_on": [
+        "T-05",
+        "T-06"
+      ]
+    }
+  ]
+}

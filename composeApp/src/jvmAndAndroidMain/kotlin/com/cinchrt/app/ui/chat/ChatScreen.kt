@@ -99,7 +99,7 @@ fun ChatScreen(
         )
     }
 
-    if (!isExpanded && configOpen) {
+    if (!uiState.apiActive && !isExpanded && configOpen) {
         ChatRuntimeModalSheet(
             uiState = uiState,
             callbacks = runtimeCallbacks,
@@ -155,7 +155,11 @@ fun ChatScreen(
                 .weight(1f)
                 .fillMaxHeight(),
         ) {
-            ChatSlimToolbar(
+            val destination: @Composable () -> Unit = {
+                DestinationBar(viewModel.chatSessionController, uiState) { configOpen = false }
+            }
+            if (uiState.apiActive || uiState.messages.isEmpty()) destination()
+            if (!uiState.apiActive) ChatSlimToolbar(
                 uiState = uiState,
                 configOpen = configOpen,
                 onRefreshConnectivity = viewModel::refreshConnectivity,
@@ -176,7 +180,7 @@ fun ChatScreen(
                         .padding(horizontal = if (isExpanded) 16.dp else 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (showActionableGpuBanner) {
+                    if (!uiState.apiActive && showActionableGpuBanner) {
                         GpuAcceleratorSetupBanner(
                             state = uiState.gpuSetupState,
                             onStartDownload = viewModel::startGpuSetupDownload,
@@ -186,7 +190,7 @@ fun ChatScreen(
                     }
 
                     val activeBackend = uiState.activeBackend
-                    if (uiState.fallbackHistory.isNotEmpty() && activeBackend != null) {
+                    if (!uiState.apiActive && uiState.fallbackHistory.isNotEmpty() && activeBackend != null) {
                         val primaryFailure = uiState.fallbackHistory.first()
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -205,7 +209,7 @@ fun ChatScreen(
                         }
                     }
 
-                    if (uiState.hitlApprovalMode == HitlApprovalMode.SESSION_TRUST) {
+                    if (!uiState.apiActive && uiState.hitlApprovalMode == HitlApprovalMode.SESSION_TRUST) {
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
                             shape = MaterialTheme.shapes.medium,
@@ -243,7 +247,7 @@ fun ChatScreen(
                         }
                     }
 
-                    val statusMessage = uiState.statusMessage
+                    val statusMessage = uiState.statusMessage.takeUnless { uiState.apiActive }
                     if (!statusMessage.isNullOrBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
@@ -287,10 +291,11 @@ fun ChatScreen(
                     )
 
                     ChatComposerDock(
+                        destination = destination,
                         uiState = uiState,
                         isCompact = !isExpanded,
-                        onComposerChange = viewModel::updateComposerText,
-                        onSend = viewModel::sendMessage,
+                        onComposerChange = { viewModel.updateComposerText(it, uiState) },
+                        onSend = { viewModel.sendMessage(uiState) },
                         onStop = viewModel::stopGeneration,
                         onToggleConfig = { configOpen = !configOpen },
                         onToggleAgentMode = { viewModel.setAgentMode(!uiState.agentModeEnabled) },
@@ -300,7 +305,7 @@ fun ChatScreen(
             }
         }
 
-        if (isExpanded && configOpen) {
+        if (!uiState.apiActive && isExpanded && configOpen) {
             ChatRuntimeInspectorDrawer(
                 uiState = uiState,
                 callbacks = runtimeCallbacks,
@@ -325,7 +330,10 @@ private fun ChatMessagesArea(
 
     Box(modifier = modifier) {
         if (uiState.messages.isEmpty()) {
-            ChatEmptyState(
+            if (uiState.apiActive) {
+                Text("Text chat only. Agent, tools, thinking and runtime settings are local only.",
+                    modifier = Modifier.padding(16.dp).testTag("chat_messages_list"))
+            } else ChatEmptyState(
                 uiState = uiState,
                 onLoadSelectedModel = onLoadSelectedModel,
                 modifier = Modifier

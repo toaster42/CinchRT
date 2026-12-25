@@ -136,6 +136,7 @@ fun ModelsScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        viewModel.chat?.let { com.cinchrt.app.ui.chat.ApiSettingsButton(it) }
         ModelsSlimToolbar(
             uiState = uiState,
             onImportModel = launchSafImport,

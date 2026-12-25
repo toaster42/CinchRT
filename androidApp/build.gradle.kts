@@ -63,6 +63,7 @@ dependencies {
     implementation(project(":jvm-services"))
     implementation(project(":composeApp"))
     implementation(libs.litertlm.android)
+    implementation(libs.ktor.cio)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

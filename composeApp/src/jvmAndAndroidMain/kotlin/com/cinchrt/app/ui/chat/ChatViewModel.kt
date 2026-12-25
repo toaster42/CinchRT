@@ -51,6 +51,9 @@ sealed interface ChatBackendMode {
 }
 
 data class ChatScreenUiState(
+    val composerText: String = "",
+    val apiActive: Boolean = false,
+    val connection: com.cinchrt.shared.chat.ApiConnection? = null,
     val installedModels: List<InstalledModelRecord> = emptyList(),
     val selectedModelId: String? = null,
     val loadedModelId: String? = null,
@@ -62,7 +65,6 @@ data class ChatScreenUiState(
     val isLoadingModel: Boolean = false,
     val generationConfig: GenerationConfig = GenerationConfig(),
     val latestTelemetry: GenerationTelemetry? = null,
-    val composerText: String = "",
     val errorMessage: String? = null,
     val deviceTotalRamMb: Long = 0L,
     val pendingHighRamModel: InstalledModelRecord? = null,
@@ -84,7 +86,6 @@ data class ChatScreenUiState(
 private data class ChatLocalControlsState(
     val selectedModelId: String? = null,
     val backendMode: ChatBackendMode = ChatBackendMode.Auto,
-    val composerText: String = "",
     val deviceTotalRamMb: Long = 0L,
     val pendingHighRamModel: InstalledModelRecord? = null,
     val localErrorMessage: String? = null,
@@ -95,7 +96,7 @@ private data class ChatLocalControlsState(
 )
 
 class ChatViewModel(
-    private val chatSessionController: ChatSessionController,
+    internal val chatSessionController: ChatSessionController,
     private val installedModelsRepository: InstalledModelsRepository,
     private val memoryMonitor: DeviceMemoryMonitor,
     private val ramClassifier: RamCompatibilityClassifier,
@@ -157,11 +158,13 @@ class ChatViewModel(
             isLoadingModel = session.isLoadingModel,
             generationConfig = session.generationConfig,
             latestTelemetry = session.latestTelemetry,
-            composerText = controls.composerText,
-            errorMessage = controls.localErrorMessage ?: session.errorMessage,
+            composerText = session.draft,
+            apiActive = session.apiActive,
+            connection = session.connection,
+            errorMessage = if (session.apiActive) session.errorMessage else controls.localErrorMessage ?: session.errorMessage,
             deviceTotalRamMb = controls.deviceTotalRamMb,
             pendingHighRamModel = controls.pendingHighRamModel,
-            agentModeEnabled = session.agentModeEnabled,
+            agentModeEnabled = !session.apiActive && session.agentModeEnabled,
             hitlApprovalMode = session.hitlApprovalMode,
             pendingApprovalCallId = session.pendingApprovalCallId,
             activeWorkspaceName = activeWorkspace?.displayName,
@@ -200,6 +203,7 @@ class ChatViewModel(
     }
 
     fun openFromModelsTab(model: InstalledModelRecord) {
+        if (!chatSessionController.selectRoute(null)) return
         localControls.update { it.copy(selectedModelId = model.id, localErrorMessage = null) }
         applyThinkingBudgetForModel(model)
         requestLoadModel(model)
@@ -209,23 +213,17 @@ class ChatViewModel(
         localControls.update { it.copy(backendMode = mode, localErrorMessage = null) }
     }
 
-    fun updateComposerText(text: String) {
-        localControls.update { it.copy(composerText = text) }
+    fun updateComposerText(text: String, state: ChatScreenUiState = uiState.value) {
+        chatSessionController.updateDraft(text, state.connection?.revision.takeIf { state.apiActive })
     }
 
     fun prefillComposerFromEditor(prompt: String) {
         if (prompt.isBlank()) return
-        localControls.update { current ->
-            val updatedComposer = if (current.composerText.isBlank()) {
-                prompt
-            } else {
-                "${current.composerText.trimEnd()}\n\n$prompt"
-            }
-            current.copy(
-                composerText = updatedComposer,
-                localErrorMessage = null,
-            )
-        }
+        // A local draft may be edited while approval is pending. A route change may not.
+        if (chatSessionController.uiState.value.apiActive && !chatSessionController.selectRoute(null)) return
+        val draft = chatSessionController.uiState.value.draft
+        chatSessionController.updateDraft(if (draft.isBlank()) prompt else "${draft.trimEnd()}\n\n$prompt", null)
+        localControls.update { it.copy(localErrorMessage = null) }
     }
 
     fun updateTemperature(temperature: Float) {
@@ -514,20 +512,21 @@ class ChatViewModel(
         }
     }
 
-    fun sendMessage() {
-        val state = uiState.value
+    fun sendMessage(state: ChatScreenUiState = uiState.value) {
         val prompt = state.composerText.trim()
         if (prompt.isEmpty()) return
 
-        if (state.loadedModelId == null) {
+        if (!state.apiActive && state.loadedModelId == null) {
             localControls.update {
                 it.copy(localErrorMessage = "Load an installed model before sending a prompt.")
             }
             return
         }
 
-        localControls.update { it.copy(composerText = "", localErrorMessage = null, statusMessage = null) }
-        chatSessionController.sendMessage(prompt)
+        val route = state.connection?.revision.takeIf { state.apiActive }
+        if (chatSessionController.sendMessage(prompt, route) != null) {
+            localControls.update { it.copy(localErrorMessage = null, statusMessage = null) }
+        }
     }
 
     fun stopGeneration() {
