@@ -18,27 +18,28 @@ Kotlin properties and JSON keys match exactly. Serialize defaults and explicit n
 ```text
 ExecutionResult
   schemaVersion: Int
-  status: EXITED | TIMED_OUT | CANCELLED | FAILED
+  callId: String
+  status: EXITED | TIMED_OUT | CANCELLED | STARTUP_ERROR | ERROR
   exitCode: Int?
-  streamMode: SEPARATE | COMBINED
+  streamMode: SEPARATE | COMBINED | NONE
   stdout: CapturedStream?
   stderr: CapturedStream?
   combined: CapturedStream?
   workspaceEffect: ISOLATED | KNOWN_PATHS | UNKNOWN_MUTATION
-  changedPaths: List<String>?
+  mutatedPaths: List<String>
 CapturedStream
   text: String
   capturedBytes: Long
   totalBytes: Long?
   truncated: Boolean?
-  producerCoverage: COMPLETE | LIMITED_BY_PRODUCER | UNKNOWN
+  coverage: COMPLETE | LIMITED_BY_PRODUCER | UNKNOWN
 StoredStreamCoverage (local only, keyed by stdout, stderr or combined)
   retainedBytes: Long
   storeCoverage: COMPLETE | LIMITED_BY_STORE
   previewShortened: Boolean
 ```
 
-EXITED with observed 0 succeeds at process level only. Nonzero is an observed exit. Null exit never implies success. Timeout, cancellation and transport failure retain partial output and null exit absent an observed code. SEPARATE sets combined null and carries both observed streams, COMBINED sets stdout and stderr null. Never synthesize a missing channel. Count captured text as UTF-8 before local redaction. Known total must be at least capturedBytes. COMPLETE requires truncated=false and equal totals if known, LIMITED_BY_PRODUCER requires true and a larger total if known, UNKNOWN requires null truncation and unknown total. Store coverage compares retained to sanitized bytes offered independently per stream. Preserve producer flags when both limits apply. Only KNOWN_PATHS carries a nonempty list of validated workspace-relative host paths, otherwise changedPaths is null.
+Require nonblank callId. NONE has all three streams null. STARTUP_ERROR distinguishes failure before execution from ERROR. EXITED with observed 0 succeeds at process level only. Nonzero is an observed exit. Null exit never implies success. Timeout, cancellation and transport failure retain partial output and null exit absent an observed code. SEPARATE sets combined null and carries both observed streams, COMBINED sets stdout and stderr null. Never synthesize a missing channel. Count captured text as UTF-8 before local redaction. Known total must be at least capturedBytes. COMPLETE requires truncated=false and equal totals if known, LIMITED_BY_PRODUCER requires true and a larger total if known, UNKNOWN requires null truncation and unknown total. Store coverage compares retained to sanitized bytes offered independently per stream. Preserve producer flags when both limits apply. Only KNOWN_PATHS carries a nonempty list of validated workspace-relative host paths, otherwise mutatedPaths is empty.
 
 Fixture matrix uses separate exit 0, exit 2 with diagnostic, timeout with partial stdout, cancellation with no bytes, combined serial with unknown exit and coverage, and clipped combined "é" (2 of 5 bytes) with zero remaining store space. Include invalid mixed modes and impossible totals. Keep v86/Termux 2,048 default and 8,192 max bytes per stream. Defer any 32 KiB combined trial until bridge and timeline memory, backpressure, UTF-8 chunking and cancellation are measured.
 
@@ -49,22 +50,24 @@ EvaluationRecord
   taskId: String
   fixtureRevision: String
   strategy: Legacy | Bounded | null
-  modelId: String
+  modelId: String?
   runtimeId: String
-  inferenceBackendId: String
-  requestedWindowTokens: Int
-  verifiedWindowTokens: Int?
-  simulatedWindowTokens: Int?
+  inferenceBackendId: String?
+  contextWindowRequested: Int?
+  contextWindowVerified: Int?
+  contextWindowSimulated: Int?
   approvalMode: HitlApprovalMode?
   limits: TurnLimits?
   result: PASS | FAIL | INCONCLUSIVE
   stopReason: StopReason?
   usage: TurnUsage?
   elapsedMs: Long
-  firstCallMs: Long?
-  livePssBytes: Long?
-  retainedPssBytes: Long?
-  modelSurvived: Boolean?
+  firstCallMs: Double?
+  livePssMiB: Double?
+  retainedPssMiB: Double?
+  liveVsNativePssMiB: Double?
+  retainedVsNativePssMiB: Double?
+  modelResumed: Boolean?
 TurnLimits
   maxRounds: Int
   maxGenerations: Int
@@ -90,7 +93,7 @@ StopReason
   dimension: ROUNDS | GENERATIONS | EXTERNAL_ACTIONS | RETRIEVALS | CUMULATIVE_TOKENS | ACTIVE_TIME | null
 ```
 
-Use existing STRICT_ASK_ALL, AUTO_READ_GATE_MUTATING or SESSION_TRUST. Only runtime-only trials may omit agent data via null. Legacy limits may be null. dimension is required only for BUDGET_EXHAUSTED. Use opaque run IDs and catalog identifiers, never free-form arguments or exception strings. runtimeId identifies execution (including N native-only and B WebView baseline), inferenceBackendId identifies the actual model delegate. Keep 4,096 and 8,192 series separate. Device-only fields are null for scripts. No raw ExecutionResult in JSONL.
+Use existing STRICT_ASK_ALL, AUTO_READ_GATE_MUTATING or SESSION_TRUST. Only runtime-only trials may omit agent data via null. Legacy limits may be null. dimension is required only for BUDGET_EXHAUSTED. Use opaque run IDs and catalog identifiers, never free-form arguments or exception strings. runtimeId identifies execution (including N native-only and B WebView baseline), inferenceBackendId identifies the actual model delegate. Keep 4,096 and 8,192 series separate. Unloaded runtime rows may omit model and delegate. Divide dumpsys KiB by 1024 for MiB and subtract matched native values for signed deltas. Device-only fields are null for scripts. No raw ExecutionResult in JSONL.
 
 ### Evidence and retrieval
 
@@ -102,7 +105,7 @@ Reserve both names before registry overwrite. Overlay AgentTool instances for Bo
 
 ### Dispatch
 
-ContextCapabilities includes requestedWindowTokens, verifiedWindowTokens, runtimeId, inferenceBackendId, counting method, template overhead and support for combined/separate thinking and output controls. Publish against the loaded model identity. Use the minimum applicable window including simulation, require a tested conservative profile if unverified. Subtract overhead, margin and effective generation reserve once (combined cap or sum of separate caps). Derive per-call settings without touching preferences. Mark unenforceable profiles experimental. For 4,096 subtract 1,024 and 256. Prefer tokenizer, otherwise calibrate conservative estimates against observed prefill.
+ContextCapabilities includes contextWindowRequested, contextWindowVerified, runtimeId, inferenceBackendId, counting method, template overhead and support for combined/separate thinking and output controls. Publish against the loaded model identity. Use the minimum applicable window including simulation, require a tested conservative profile if unverified. Subtract overhead, margin and effective generation reserve once (combined cap or sum of separate caps). Derive per-call settings without touching preferences. Mark unenforceable profiles experimental. For 4,096 subtract 1,024 and 256. Prefer tokenizer, otherwise calibrate conservative estimates against observed prefill.
 
 ContextManager.plan pins instructions, current user request, constraints, required schemas and latest decisive error or rejection. Fit task facts, excerpts, index and history. Drop oldest history, duplicate excerpts, unrelated schemas then old observations. Recount actual serialized labels and separators each pass. Remove a whole optional item or stop with shortening guidance. No legacy fallback.
 
