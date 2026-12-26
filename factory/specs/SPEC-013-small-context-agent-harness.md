@@ -1,6 +1,6 @@
 # SPEC-013: Small-context agent harness
 
-- **Status**: `draft`
+- **Status**: `gate1_approved`
 - **Target Project**: `.`
 - **Owner / Requester**: Astra / Neon, Track A
 - **Created**: 2026-12-25

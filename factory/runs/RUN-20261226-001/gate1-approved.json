@@ -1,0 +1,10 @@
+{
+    "runId":  "RUN-20261226-001",
+    "specPath":  "factory/specs/SPEC-013-small-context-agent-harness.md",
+    "specSha256":  "611a0d622ea6ed9ac31eec6686758848ed841ac74a03d6dd90f8a4f31bfa7b2f",
+    "targetProject":  ".",
+    "approvedAtUtc":  "2026-12-26T02:07:22Z",
+    "approvalMode":  "standard",
+    "decisionBasis":  "human",
+    "approvedBy":  "user"
+}
