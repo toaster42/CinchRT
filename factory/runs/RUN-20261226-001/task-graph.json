@@ -1,0 +1,194 @@
+{
+  "stack_profile": {
+    "host_hint": "t3_code",
+    "languages": [
+      "android",
+      "kotlin",
+      "java"
+    ],
+    "package_manager": "gradle",
+    "commands": {
+      "build": ":androidApp:assembleDebug",
+      "lint": ":androidApp:lintDebug",
+      "test": ":shared:jvmTest :jvm-services:test :composeApp:desktopTest :desktopApp:test :androidApp:testDebugUnitTest",
+      "typecheck": ":shared:jvmTestClasses :jvm-services:testClasses :composeApp:desktopTestClasses :desktopApp:testClasses :androidApp:compileDebugUnitTestKotlin"
+    }
+  },
+  "waves": [
+    {
+      "wave": 1,
+      "tasks": [
+        {
+          "id": "wire",
+          "title": "Canonical contracts",
+          "owned_paths": [
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ExecutionResult.kt",
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark"
+          ],
+          "acceptance_criteria": [
+            "AC-3",
+            "AC-4"
+          ],
+          "instructions": "Canonical contracts per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": []
+        },
+        {
+          "id": "scripts",
+          "title": "Scripted baseline",
+          "owned_paths": [
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt"
+          ],
+          "acceptance_criteria": [
+            "AC-1",
+            "AC-2"
+          ],
+          "instructions": "Scripted baseline per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": []
+        },
+        {
+          "id": "store",
+          "title": "Immutable store",
+          "owned_paths": [
+            "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+            "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context"
+          ],
+          "acceptance_criteria": [
+            "AC-6",
+            "AC-7"
+          ],
+          "instructions": "Immutable store per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": []
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "tasks": [
+        {
+          "id": "capture",
+          "title": "Turn integration",
+          "owned_paths": [
+            "shared"
+          ],
+          "acceptance_criteria": [
+            "AC-5",
+            "AC-6",
+            "AC-7"
+          ],
+          "instructions": "Turn integration per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": [
+            "wire",
+            "scripts",
+            "store"
+          ]
+        }
+      ]
+    },
+    {
+      "wave": 3,
+      "tasks": [
+        {
+          "id": "tools",
+          "title": "Retrieval and summaries",
+          "owned_paths": [
+            "shared",
+            "jvm-services",
+            "composeApp",
+            "androidApp",
+            "desktopApp"
+          ],
+          "acceptance_criteria": [
+            "AC-8",
+            "AC-9",
+            "AC-10",
+            "AC-11"
+          ],
+          "instructions": "Retrieval and summaries per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": [
+            "capture"
+          ]
+        }
+      ]
+    },
+    {
+      "wave": 4,
+      "tasks": [
+        {
+          "id": "plan",
+          "title": "Capabilities and planning",
+          "owned_paths": [
+            "shared",
+            "jvm-services",
+            "androidApp",
+            "desktopApp",
+            "composeApp"
+          ],
+          "acceptance_criteria": [
+            "AC-12",
+            "AC-13"
+          ],
+          "instructions": "Capabilities and planning per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": [
+            "tools"
+          ]
+        }
+      ]
+    },
+    {
+      "wave": 5,
+      "tasks": [
+        {
+          "id": "usage",
+          "title": "Turn limits and accounting",
+          "owned_paths": [
+            "shared",
+            "composeApp",
+            "jvm-services",
+            "androidApp",
+            "desktopApp"
+          ],
+          "acceptance_criteria": [
+            "AC-11",
+            "AC-14",
+            "AC-15"
+          ],
+          "instructions": "Turn limits and accounting per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": [
+            "plan"
+          ]
+        }
+      ]
+    },
+    {
+      "wave": 6,
+      "tasks": [
+        {
+          "id": "docs",
+          "title": "Integration and documentation",
+          "owned_paths": [
+            "README.md",
+            "docs",
+            "shared",
+            "jvm-services",
+            "composeApp",
+            "desktopApp",
+            "androidApp"
+          ],
+          "acceptance_criteria": [
+            "AC-16"
+          ],
+          "instructions": "Integration and documentation per SPEC-013 and tech spec, follow AGENTS.md and glossary. No ledger edits.",
+          "depends_on": [
+            "usage"
+          ]
+        }
+      ]
+    }
+  ],
+  "runId": "RUN-20261226-001",
+  "spec_id": "SPEC-013",
+  "specSha256": "611a0d622ea6ed9ac31eec6686758848ed841ac74a03d6dd90f8a4f31bfa7b2f",
+  "target_project": ".",
+  "base_head_ref": "d590a168bb1925c92341266728289c248abe301c"
+}

@@ -13,11 +13,19 @@
 
 **CinchRT** brings full agentic software development to mobile devices. Built around a local-first architecture using **LiteRT** (inspired by the on-device runtime patterns of Google Edge Gallery), CinchRT lets developers inspect repositories, plan changes, apply diffs, and run tests directly from their phone or foldable—without requiring a constant cloud connection.
 
-When heavier reasoning or remote orchestration is needed, CinchRT is designed to seamlessly bridge to optional cloud fallbacks and remote orchestrators, keeping your mobile device as the primary control center.
+Chat starts in Local on Android and Desktop. You can explicitly select an OpenAI-compatible text server without installing a model. There is no automatic fallback.
 
 > **Project Status:** Active Development — Phases 1, 1.5, 2, 3A (Agentic Loop, HITL Gates, Thinking/Tool Timelines & Web Tools), and 3B-1 (MCP Client & Custom Tools) implemented; next up: Phase 3B-2 (Mini-IDE / `SPEC-007`).
 
 ---
+
+## Optional API Chat
+
+Open **Models → API settings**. Enter a base URL such as `https://api.example.org/v1`, your server’s model ID and an optional bearer key. Save, then choose **API → Use API** in Chat. Saving makes no inference request. The selected server receives your messages and prior successful replies in this API conversation and may charge for them. Local drafts, workspace data and agent tools stay separate.
+
+For a server on this device use `http://127.0.0.1:8080/v1`. A phone needs the workstation’s private IPv4 address, for example `http://192.168.1.20:8080/v1`. Android LAN support awaits physical device verification. Prefer HTTPS. With HTTP, anyone on the network path can read or change messages and see the key.
+
+Only streaming Chat Completions text is supported. Requests are limited to 1 MiB, events to 256 KiB and responses to 4 MiB. See [API setup and troubleshooting](docs/DEVELOPER_SETUP.md#optional-api-chat).
 
 ## Getting Started / Developer Setup
 
@@ -34,12 +42,20 @@ New contributors and testers should start with the **[Developer Setup Guide](doc
 ### On-Device Inference & Model Management
 * **LiteRT Acceleration:** Hardware-accelerated local inference leveraging mobile **GPU and NPU** delegates (`Auto` defaults to `GPU -> NPU -> CPU` with automatic fallback).
 * **In-App Model Manager:** Browse, download, and manage quantized coding models directly inside the app, with Android SAF `.litertlm` import/export and Keystore-protected Hugging Face PATs.
-* **Hybrid Fallbacks (Planned — Phase 4):** Local-first execution with planned support for routing complex tasks to remote/cloud models or external orchestrators.
+* **Optional API Chat (Phase 4):** Explicit selection of one streaming Chat Completions server.
 
 ### Agentic Coding & Safety
 * **Tool Calling, MCP & Custom Tools:** Built-in coding tools, connectivity-aware **web search & URL retrieval** (`web_search`, `fetch_url`) with hardened IANA SSRF/DNS-pinning protections, **Model Context Protocol (MCP)** client support (Termux stdio + Streamable HTTP/SSE), and user-defined custom tools.
 * **Transparent Reasoning & Tool Traces:** Collapsible **thinking trace** accordions (via LiteRT-LM's `thought` channel + budget control) and inline **tool call timeline** cards inside chat.
 * **Human-in-the-Loop (HITL):** Configurable approval gates before the agent writes files, applies patches, fetches URLs, or executes shell commands.
+
+#### Experimental small-context agent
+
+Android and desktop use **Legacy** by default. The **Bounded** strategy is an internal option for scripted local agent tests. There is no settings switch. Ordinary chat and API chat do not use the harness.
+
+Bounded keeps up to 128 records and 1 MiB of sanitized UTF-8 tool output in memory for one turn. The timeline distinguishes a shortened preview from missing output. The agent can use `read_trace` or `search_trace` to recover captured text under the current approval policy. It cannot recover bytes the tool never supplied. The store closes when the turn ends or the workspace changes. Chat history and tool allocations have separate memory costs.
+
+Script defaults allow six rounds, seven generations, eight external actions, four retrievals, 28,672 cumulative tokens and 120 seconds of active work. Approval wait is excluded. If required input cannot fit, shorten the request or disable unused tools. Native LiteRT window and generation controls remain unverified, so selecting Bounded there stops before inference. To roll back a developer trial, select Legacy for **new turns**. See the [implementation status and test profiles](docs/SMALL_CONTEXT_IMPLEMENTATION_PLAN.md#implementation-status).
 
 ### Workspace & Execution
 * **Flexible Project Access:** Open local device directories or clone repositories directly via built-in Git integration.
@@ -127,6 +143,7 @@ While CinchRT is intended to support a range of Android devices and LiteRT-compa
 - [ ] Implement backing mini-IDE (file explorer + code viewer/editor) (Phase 3B-2 / `SPEC-007`)
 
 ### Phase 4: Hybrid Cloud & Adaptive Polish
+- [ ] Manual API Chat implemented, pending Android LAN hardware verification (SPEC-012)
 - [ ] Add optional remote/cloud model fallbacks and orchestrator hooks
 - [ ] Refine dual-pane / unfolded layouts for foldables and tablets
 

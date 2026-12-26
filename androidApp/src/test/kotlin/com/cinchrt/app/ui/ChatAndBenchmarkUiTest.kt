@@ -111,6 +111,11 @@ class ChatAndBenchmarkUiTest {
             filesDir = filesDir,
             cacheDir = cacheDir,
             inferenceEngine = fakeEngine,
+            chatApi = com.cinchrt.app.chat.HttpChatClient(object : com.cinchrt.app.chat.ProtectedConnectionStore {
+                private var record: String? = null
+                override fun read() = record
+                override fun write(encoded: String?) { record = encoded }
+            }),
             memoryMonitor = FixedMemoryMonitor(totalRamMb = 12_288L, availableRamMb = 6_400L),
             hfTokenStore = tokenStore,
             safStreamSource = safSource,
@@ -122,6 +127,40 @@ class ChatAndBenchmarkUiTest {
     @After
     fun tearDown() {
         AppContainerHolder.reset()
+    }
+
+    @Test
+    fun expandedApiWithoutLocalModel() = apiWithoutModel()
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun compactApiWithoutLocalModel() = apiWithoutModel()
+
+    private fun apiWithoutModel() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.start()
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "text/event-stream")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"remote reply\"}}]}\n\ndata: [DONE]\n\n"))
+            ActivityScenario.launch(MainActivity::class.java).use {
+                composeRule.onNodeWithTag("nav_chat").performClick()
+                composeRule.onNodeWithTag("api_settings").performClick()
+                composeRule.onNodeWithTag("api_root").performTextInput("http://localhost:${server.port}/v1")
+                composeRule.onNodeWithTag("api_model").performTextInput("fixture-model")
+                composeRule.onNodeWithText("Save").performScrollTo().performClick()
+                composeRule.onNodeWithText("API").performClick()
+                composeRule.onNodeWithText("Cancel").performClick()
+                assertEquals(0, server.requestCount)
+                composeRule.onNodeWithText("API").performClick()
+                composeRule.onNodeWithText("Use API").performClick()
+                composeRule.onNodeWithTag("api_destination").assertIsDisplayed()
+                composeRule.onNodeWithText("fixture-model", substring = true).assertIsDisplayed()
+                composeRule.onNodeWithTag("chat_agent_chip").assertDoesNotExist()
+                composeRule.onNodeWithTag("chat_composer_input").performTextInput("hello")
+                composeRule.onNodeWithTag("chat_send_button").performClick()
+                waitForMainLooperCondition { container.chatSessionController.uiState.value.messages.lastOrNull()?.text == "remote reply" }
+                assertEquals(1, server.requestCount)
+            }
+        }
     }
 
     @Test

@@ -5,6 +5,8 @@ import com.cinchrt.shared.workspace.WorkspaceDefaults
 import com.cinchrt.shared.workspace.WorkspaceFileSystem
 import com.cinchrt.shared.workspace.WorkspacePathConfiner
 import com.cinchrt.shared.workspace.WorkspaceSearchEngine
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -331,7 +333,30 @@ class ApplyPatchTool(
     override val description: String =
         "Validate or apply a unified diff patch to a file in the active workspace."
 
-    override suspend fun execute(arguments: JsonObject): ToolExecutionResult = runToolWithValidation(name) {
+    /** One invocation only. Preview bytes never enter tool arguments, results, or chat history. */
+    internal fun boundToTurn(requirePreview: Boolean, checkWorkspace: () -> Unit): AgentTool {
+        val fs = fileSystemProvider()
+        var previewBytes: ByteArray? = null
+        return object : AgentTool by this {
+            override suspend fun execute(arguments: JsonObject): ToolExecutionResult =
+                executePatch(arguments, { fs }) { bytes, dryRun ->
+                    checkWorkspace()
+                    when {
+                        dryRun -> { previewBytes = bytes.copyOf(); true }
+                        requirePreview -> bytes.contentEquals(previewBytes)
+                        else -> true
+                    }
+                }
+        }
+    }
+
+    override suspend fun execute(arguments: JsonObject) = executePatch(arguments, fileSystemProvider)
+
+    private suspend fun executePatch(
+        arguments: JsonObject,
+        workspace: () -> WorkspaceFileSystem?,
+        validate: (ByteArray, Boolean) -> Boolean = { _, _ -> true }
+    ): ToolExecutionResult = runToolWithValidation(name) {
         val rawPath = ToolArguments.requiredNonBlankString(arguments, "path")
         val normalizedPath = WorkspacePathConfiner.normalizeRelativePath(rawPath, allowRoot = false)
             .getOrElse { err ->
@@ -344,7 +369,7 @@ class ApplyPatchTool(
             default = false
         )
 
-        val fileSystem = fileSystemProvider()
+        val fileSystem = workspace()
             ?: return ToolExecutionResult(
                 toolName = name,
                 success = false,
@@ -395,6 +420,10 @@ class ApplyPatchTool(
             )
         }
 
+        currentCoroutineContext().ensureActive()
+        if (!validate(originalBytes, dryRun)) {
+            return ToolExecutionResult(name, false, "Patch target changed. Request a new preview.", ToolErrorCodes.PATCH_CONFLICT)
+        }
         if (!dryRun) {
             val updatedBytes = (patchOutcome.previewContent ?: "").encodeToByteArray()
             fileSystem.writeFileBytes(normalizedPath, updatedBytes).getOrElse { error ->

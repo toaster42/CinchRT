@@ -1,5 +1,7 @@
 package com.cinchrt.app.tools
 
+import com.cinchrt.shared.agent.context.TraceToolNames
+
 import com.cinchrt.shared.customtools.CustomShellExecutor
 import com.cinchrt.shared.customtools.CustomToolAdapter
 import com.cinchrt.shared.customtools.CustomToolDefinition
@@ -129,6 +131,7 @@ class DynamicToolRegistryManager(
             externalCount++
         }
 
+        TraceToolNames.checkAvailable(composedTools.map { it.name })
         return RegistrySnapshot(
             registry = ToolRegistry(composedTools),
             externalToolCount = externalCount,

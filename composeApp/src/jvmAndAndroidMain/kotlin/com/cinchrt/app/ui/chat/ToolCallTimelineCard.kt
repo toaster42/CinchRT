@@ -188,6 +188,19 @@ fun ToolCallTimelineCard(
                 }
             }
 
+            trace.evidenceId?.let { id ->
+                Text(
+                    text = buildString {
+                        append("Source ").append(id)
+                        if (trace.previewShortened) append(" · Shortened preview")
+                        if (trace.duplicatePage) append(" · Repeated page")
+                        if (trace.producerCoverage?.name == "LIMITED_BY_PRODUCER") append(" · Producer clipped")
+                        if (trace.storeCoverage?.name == "LIMITED_BY_STORE") append(" · Storage limit")
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
             if (trace.diffPreview != null) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(modifier = Modifier.padding(8.dp)) {

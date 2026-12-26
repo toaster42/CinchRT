@@ -2,6 +2,7 @@ package com.cinchrt.app.runtime
 
 import com.cinchrt.shared.engine.ActiveEngineManager
 import com.cinchrt.shared.engine.BackendEngineFactory
+import com.cinchrt.shared.engine.ContextCapabilities
 import com.cinchrt.shared.engine.BackendResolver
 import com.cinchrt.shared.engine.EngineException
 import com.cinchrt.shared.engine.EngineLoadRequest
@@ -66,6 +67,12 @@ class LiteRtLmBackendEngineFactory(
         LiteRtLmLoadedBackendEngine(
             backend = backend,
             session = session,
+            // Both clients forward settings to LiteRT. Neither verifies the effective
+            // window, token counter or how the native implementation charges thinking.
+            contextCapabilities = ContextCapabilities(
+                modelId = request.modelId, runtimeId = "litertlm", inferenceBackendId = backend.name,
+                contextWindowRequested = engineSpec.maxNumTokens,
+            ),
             memoryMonitor = memoryMonitor,
             ioDispatcher = ioDispatcher,
             clockMs = clockMs,
@@ -111,6 +118,7 @@ class LiteRtLmBackendEngineFactory(
 internal class LiteRtLmLoadedBackendEngine(
     override val backend: HardwareBackend,
     private val session: LiteRtLmSessionAdapter,
+    override val contextCapabilities: ContextCapabilities,
     private val memoryMonitor: DeviceMemoryMonitor,
     private val ioDispatcher: CoroutineDispatcher,
     private val clockMs: () -> Long,
@@ -278,6 +286,9 @@ class LiteRtLmInferenceEngine(
 ) : InferenceEngine {
 
     private val resolver = BackendResolver(factory, engineManager)
+
+    override val contextCapabilities: ContextCapabilities?
+        get() = resolver.contextCapabilities
 
     override val activeBackend: HardwareBackend?
         get() = resolver.activeBackend

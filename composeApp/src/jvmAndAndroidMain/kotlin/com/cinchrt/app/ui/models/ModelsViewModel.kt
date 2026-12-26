@@ -86,6 +86,7 @@ class ModelsViewModel(
     private val modelDownloadController: ModelDownloadController,
     private val modelFileTransfer: ModelFileTransfer,
     private val gpuAcceleratorSetupController: GpuAcceleratorSetupController = NoOpGpuAcceleratorSetupController,
+    internal val chat: com.cinchrt.shared.chat.ChatSessionController? = null,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(

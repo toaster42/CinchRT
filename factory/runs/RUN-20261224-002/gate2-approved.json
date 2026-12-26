@@ -1,0 +1,8 @@
+{
+  "runId": "RUN-20261224-002",
+  "approvedAtUtc": "2026-12-25T02:18:35Z",
+  "approvedBy": "user",
+  "deliveryAction": "local_commit",
+  "specSha256": "82fef19e5b9ff201e2ee7038c9594b174c54bd9f5f9cf0d5004988661e35d55a",
+  "verificationStatus": "partial"
+}

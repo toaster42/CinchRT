@@ -1,0 +1,8 @@
+{
+  "command": ":shared:jvmTest --rerun --tests \"*boundedApprovalRejectsStaleTargetAndOverridesModelDryRun\" --tests \"*streamClippingRemainsIndependentOfStoreAndPreview\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+  "mutations": [],
+  "failures": {
+    "streamClippingRemainsIndependentOfStoreAndPreview": "java.lang.AssertionError: Expected an exception of class java.lang.IllegalArgumentException to be thrown, but was completed successfully with the result: <{}>.",
+    "boundedApprovalRejectsStaleTargetAndOverridesModelDryRun": "java.lang.AssertionError: Expected value to be false."
+  }
+}

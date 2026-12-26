@@ -29,6 +29,9 @@ class BackendResolver(
     @Volatile
     private var _fallbackHistory: List<FallbackAttempt> = emptyList()
 
+    override val contextCapabilities: ContextCapabilities?
+        get() = engineManager.activeEngine?.contextCapabilities
+
     override val activeBackend: HardwareBackend?
         get() = engineManager.activeBackend
 

@@ -2,6 +2,22 @@
 
 package com.cinchrt.shared.agent
 
+import com.cinchrt.shared.agent.context.TraceStore
+import com.cinchrt.shared.agent.context.ContextManager
+import com.cinchrt.shared.agent.context.ContextPlan
+import com.cinchrt.shared.agent.context.TraceTools
+import com.cinchrt.shared.agent.context.TraceToolNames
+import com.cinchrt.shared.agent.context.ToolResultSummarizer
+import com.cinchrt.shared.agent.context.TurnContext
+import com.cinchrt.shared.agent.context.TurnBudget
+import com.cinchrt.shared.agent.context.Exhausted
+import com.cinchrt.shared.agent.context.withEvidence
+import com.cinchrt.shared.benchmark.AgentStrategy
+import com.cinchrt.shared.benchmark.StopReason
+import com.cinchrt.shared.benchmark.StopCode
+import com.cinchrt.shared.benchmark.BudgetDimension
+import com.cinchrt.shared.benchmark.TurnLimits
+import com.cinchrt.shared.benchmark.TurnUsage
 import com.cinchrt.shared.engine.GenerationConfig
 import com.cinchrt.shared.engine.InferenceEngine
 import com.cinchrt.shared.engine.TokenStreamEvent
@@ -10,11 +26,18 @@ import com.cinchrt.shared.tools.ApplyPatchTool
 import com.cinchrt.shared.tools.ToolExecutionResult
 import com.cinchrt.shared.tools.ToolRegistry
 import com.cinchrt.shared.web.NetworkConnectivityProvider
+import com.cinchrt.shared.workspace.WorkspaceRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -27,6 +50,7 @@ import kotlin.time.ExperimentalTime
  * answer text, and HITL tool call lifecycle updates.
  */
 interface AgentTurnCallbacks {
+    fun onTerminal(reason: StopReason, usage: TurnUsage) {}
     fun onThinkingUpdated(thinkingText: String, thinkingDurationMs: Long, isThinking: Boolean) {}
     fun onAnswerTextUpdated(answerText: String) {}
     fun onToolCallsUpdated(toolCalls: List<ToolCallTrace>, pendingApprovalCallId: String?) {}
@@ -47,7 +71,11 @@ data class AgentLoopResult(
     val thinkingDurationMs: Long,
     val toolCalls: List<ToolCallTrace>,
     val telemetry: GenerationTelemetry?,
-    val failedErrorMessage: String? = null
+    val failedErrorMessage: String? = null,
+    val stopReason: StopReason = StopReason(
+        if (failedErrorMessage == null) StopCode.FINAL_ANSWER else StopCode.ENGINE_FAILURE
+    ),
+    val usage: TurnUsage = TurnUsage()
 )
 
 /**
@@ -63,7 +91,12 @@ class AgentLoopController(
     private val maxToolSteps: Int = DEFAULT_MAX_TOOL_STEPS,
     private val maxToolOutputChars: Int = AgentPromptBuilder.DEFAULT_MAX_TOOL_OUTPUT_CHARS,
     private val maxContextChars: Int = AgentPromptBuilder.DEFAULT_MAX_CONTEXT_CHARS,
-    private val clockMs: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+    private val clockMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val strategy: AgentStrategy = AgentStrategy.Legacy,
+    private val activeWorkspace: StateFlow<WorkspaceRecord?>? = null,
+    private val traceStoreFactory: () -> TraceStore = { TraceStore() },
+    private val limits: TurnLimits = TurnLimits(),
+    private val activeClockMs: (() -> Long)? = null
 ) {
     companion object {
         const val DEFAULT_MAX_TOOL_STEPS: Int = 6
@@ -106,13 +139,87 @@ class AgentLoopController(
         conversationHistory: List<Pair<String, String>> = emptyList(),
         generationConfig: GenerationConfig = GenerationConfig(),
         hitlModeProvider: () -> HitlApprovalMode = { HitlApprovalMode.AUTO_READ_GATE_MUTATING },
-        callbacks: AgentTurnCallbacks = AgentTurnCallbacks.NO_OP
+        callbacks: AgentTurnCallbacks = AgentTurnCallbacks.NO_OP,
+        workspaceSnapshot: WorkspaceRecord? = activeWorkspace?.value
+    ): AgentLoopResult {
+        val budget = TurnBudget(limits.takeIf { strategy == AgentStrategy.Bounded }, activeClockMs)
+        val outcome = try {
+            runScoped(userPrompt, conversationHistory, generationConfig, hitlModeProvider, callbacks, workspaceSnapshot, budget)
+        } catch (cancelled: CancellationException) {
+            callbacks.onTerminal(StopReason(StopCode.CANCELLED), budget.snapshot())
+            throw cancelled
+        } catch (error: Throwable) {
+            callbacks.onTerminal(StopReason(StopCode.ENGINE_FAILURE), budget.snapshot())
+            throw error
+        }
+        val result = outcome.copy(usage = budget.snapshot())
+        callbacks.onTerminal(result.stopReason, result.usage)
+        return result
+    }
+
+    private suspend fun runScoped(
+        userPrompt: String,
+        conversationHistory: List<Pair<String, String>>,
+        generationConfig: GenerationConfig,
+        hitlModeProvider: () -> HitlApprovalMode,
+        callbacks: AgentTurnCallbacks,
+        workspaceSnapshot: WorkspaceRecord?,
+        budget: TurnBudget
+    ): AgentLoopResult {
+        if (strategy == AgentStrategy.Legacy) {
+            return runLoop(userPrompt, conversationHistory, generationConfig, hitlModeProvider, callbacks, null, budget)
+        }
+        val store = traceStoreFactory()
+        try {
+            val turn = TurnContext(store, activeWorkspace, workspaceSnapshot, workspaceContextProvider)
+            return coroutineScope {
+                val watcher = activeWorkspace?.let { workspace ->
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        workspace.first { it != workspaceSnapshot }
+                        this@coroutineScope.cancel("Workspace changed during agent turn")
+                    }
+                }
+                try {
+                    runLoop(userPrompt, conversationHistory, generationConfig, hitlModeProvider, callbacks, turn, budget)
+                } finally {
+                    watcher?.cancel()
+                }
+            }
+        } finally {
+            store.close()
+        }
+    }
+
+    private data class StepObservation(val text: String, val source: String? = null)
+
+    private suspend fun runLoop(
+        userPrompt: String,
+        conversationHistory: List<Pair<String, String>>,
+        generationConfig: GenerationConfig,
+        hitlModeProvider: () -> HitlApprovalMode,
+        callbacks: AgentTurnCallbacks,
+        turn: TurnContext?,
+        budget: TurnBudget
     ): AgentLoopResult {
         cancelledByStop = false
-        val availableTools = toolRegistry.listToolNames().mapNotNull { toolRegistry.getTool(it) }
+        val traceTools = turn?.let { TraceTools(it.traces, maxToolOutputChars) }
+        val effectiveRegistry = traceTools?.overlay(toolRegistry) ?: toolRegistry
+        val availableTools = effectiveRegistry.listTools()
         val knownToolNames = availableTools.map { it.name }.toSet()
 
-        val stepObservations = mutableListOf<String>()
+        val stepObservations = mutableListOf<StepObservation>()
+        fun currentObservations() = stepObservations.mapNotNull { observation ->
+            val stale = observation.source?.let { turn?.traces?.isStale(it) } == true
+            observation.text.takeUnless { stale }
+        }
+        traceTools?.pageFits = { name, encoded, duplicate ->
+            val observation = "Tool $name (success=true):\n" + pageBody(encoded, duplicate)
+            ContextManager.plan(
+                engine.contextCapabilities, generationConfig, userPrompt, conversationHistory,
+                currentObservations() + observation, availableTools,
+                connectivityProvider?.isOnline() ?: false, workspaceContextProvider()
+            ) is ContextPlan.Ready
+        }
         val traces = mutableListOf<ToolCallTrace>()
         val committedAnswerBuilder = StringBuilder()
         val totalThinkingBuilder = StringBuilder()
@@ -124,28 +231,46 @@ class AgentLoopController(
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
+                turn?.checkWorkspace()
+                budget.checkTime()
 
                 val isOnline = connectivityProvider?.isOnline() ?: false
                 val workspaceContext = workspaceContextProvider()
-                val prompt = AgentPromptBuilder.buildPrompt(
+                val plan = if (turn == null) null else when (val candidate = ContextManager.plan(
+                    engine.contextCapabilities, generationConfig, userPrompt, conversationHistory,
+                    currentObservations(), availableTools, isOnline, workspaceContext
+                )) {
+                    is ContextPlan.Ready -> candidate
+                    is ContextPlan.Stop -> return AgentLoopResult(
+                        committedAnswerBuilder.toString(), totalThinkingBuilder.toString(),
+                        totalThinkingDurationMs, traces.toList(), latestTelemetry,
+                        candidate.message, StopReason(candidate.code)
+                    )
+                }
+                val prompt = plan?.prompt ?: AgentPromptBuilder.buildPrompt(
                     userPrompt = userPrompt,
                     conversationHistory = conversationHistory,
-                    stepObservations = stepObservations,
+                    stepObservations = currentObservations(),
                     availableTools = availableTools,
                     isOnline = isOnline,
                     workspaceContext = workspaceContext,
                     maxContextChars = maxContextChars
                 )
 
-                val stepOutcome = executeModelStep(
-                    prompt = prompt,
-                    config = generationConfig,
-                    committedAnswerPrefix = committedAnswerBuilder.toString(),
-                    priorThinkingText = totalThinkingBuilder.toString(),
-                    priorThinkingDurationMs = totalThinkingDurationMs,
-                    callbacks = callbacks
-                )
+                val stepOutcome = budget.active {
+                    budget.dispatch(plan)
+                    executeModelStep(
+                        prompt = prompt,
+                        config = plan?.config ?: generationConfig,
+                        committedAnswerPrefix = committedAnswerBuilder.toString(),
+                        priorThinkingText = totalThinkingBuilder.toString(),
+                        priorThinkingDurationMs = totalThinkingDurationMs,
+                        callbacks = callbacks
+                    )
+                }
+                budget.complete(plan, stepOutcome.reported)
 
+                turn?.checkWorkspace()
                 if (stepOutcome.thinkingText.isNotEmpty()) {
                     if (totalThinkingBuilder.isNotEmpty()) {
                         totalThinkingBuilder.append("\n\n")
@@ -233,7 +358,8 @@ class AgentLoopController(
                         thinkingText = totalThinkingBuilder.toString(),
                         thinkingDurationMs = totalThinkingDurationMs,
                         toolCalls = traces.toList(),
-                        telemetry = latestTelemetry
+                        telemetry = latestTelemetry,
+                        stopReason = StopReason(StopCode.BUDGET_EXHAUSTED, BudgetDimension.ROUNDS)
                     )
                 }
 
@@ -242,10 +368,14 @@ class AgentLoopController(
                     callbacks.onAnswerTextUpdated(committedAnswerBuilder.toString())
                 }
 
+                budget.beginRound()
                 toolStepsExecuted += 1
                 for (call in extractedCalls) {
                     currentCoroutineContext().ensureActive()
                     val traceIndex = executeSingleToolCall(
+                        budget = budget,
+                        effectiveRegistry = effectiveRegistry,
+                        turn = turn,
                         call = call,
                         stepIndex = stepIndex,
                         traces = traces,
@@ -259,6 +389,22 @@ class AgentLoopController(
                 }
                 stepIndex += 1
             }
+        } catch (limit: Exhausted) {
+            currentCoroutineContext().ensureActive()
+            val finalTraces = traces.map { trace ->
+                if (trace.status != ToolCallStatus.RUNNING && trace.status != ToolCallStatus.PENDING_APPROVAL) trace
+                else trace.copy(
+                    status = ToolCallStatus.CANCELLED,
+                    approvalState = if (trace.approvalState == ToolApprovalState.PENDING) ToolApprovalState.CANCELLED
+                        else trace.approvalState
+                )
+            }
+            callbacks.onToolCallsUpdated(finalTraces, null)
+            val message = "Agent stopped at the ${limit.dimension.name.lowercase().replace('_', ' ')} limit."
+            return AgentLoopResult(
+                committedAnswerBuilder.toString(), totalThinkingBuilder.toString(), totalThinkingDurationMs,
+                finalTraces, latestTelemetry, message, StopReason(StopCode.BUDGET_EXHAUSTED, limit.dimension)
+            )
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
                 cancelPendingApprovals()
@@ -296,6 +442,7 @@ class AgentLoopController(
         val thinkingDurationMs: Long,
         val nativeToolCalls: List<TokenStreamEvent.ToolCallEvent>,
         val telemetry: GenerationTelemetry?,
+        val reported: GenerationTelemetry?,
         val failedErrorMessage: String? = null,
         val didStreamAnswer: Boolean = false
     )
@@ -323,6 +470,7 @@ class AgentLoopController(
         var stepThinkingDurationMs = 0L
         var isCurrentlyThinking = false
         var terminalTelemetry: GenerationTelemetry? = null
+        var reportedTelemetry: GenerationTelemetry? = null
         var terminalErrorMessage: String? = null
         var completedFullText: String? = null
         var didStreamAnswer = false
@@ -432,6 +580,7 @@ class AgentLoopController(
                     }
                     isCurrentlyThinking = false
                     emitThinkingState(insideThinking = false)
+                    reportedTelemetry = event.telemetry
                     terminalTelemetry = reconcileTelemetry(
                         reported = event.telemetry,
                         streamedTokens = streamedTokenCount,
@@ -481,30 +630,45 @@ class AgentLoopController(
             thinkingDurationMs = stepThinkingDurationMs,
             nativeToolCalls = nativeToolCalls,
             telemetry = terminalTelemetry,
+            reported = reportedTelemetry,
             failedErrorMessage = terminalErrorMessage,
             didStreamAnswer = didStreamAnswer
         )
     }
 
     private suspend fun executeSingleToolCall(
+        budget: TurnBudget,
+        effectiveRegistry: ToolRegistry,
+        turn: TurnContext?,
         call: ParsedToolCall,
         stepIndex: Int,
         traces: MutableList<ToolCallTrace>,
-        stepObservations: MutableList<String>,
+        stepObservations: MutableList<StepObservation>,
         hitlModeProvider: () -> HitlApprovalMode,
         callbacks: AgentTurnCallbacks
     ): Int {
+        turn?.checkWorkspace()
         val callId = nextCallId()
-        val resolvedTool = toolRegistry.getTool(call.toolName)
+        val resolvedTool = effectiveRegistry.getTool(call.toolName)
+        val retrieval = turn != null && call.toolName in TraceToolNames.reserved
+        budget.admit(retrieval)
+        val source = if (retrieval) (call.arguments["id"] as? JsonPrimitive)?.content?.takeIf {
+            turn?.traces?.describe(it) != null
+        } else null
         val approvalMode = hitlModeProvider()
         val riskTier = HitlPolicy.riskTierFor(resolvedTool, call.toolName)
         val requiresApproval = HitlPolicy.requiresApproval(resolvedTool, call.toolName, approvalMode)
         val argumentsJson = call.arguments.toString()
+        val revision = turn?.traces?.revision
+        val registry = if (turn != null && resolvedTool is ApplyPatchTool) {
+            ToolRegistry(listOf(resolvedTool.boundToTurn(requiresApproval) { turn.checkWorkspace() }))
+        } else effectiveRegistry
 
         var diffPreview: InlineDiffPreview? = null
         if (call.toolName == ApplyPatchTool.TOOL_NAME && requiresApproval) {
             val dryRunArgs = JsonObject(call.arguments + ("dryRun" to JsonPrimitive(true)))
-            val dryRunResult = toolRegistry.invoke(ApplyPatchTool.TOOL_NAME, dryRunArgs)
+            val dryRunResult = budget.active { registry.invoke(ApplyPatchTool.TOOL_NAME, dryRunArgs) }
+            turn?.checkWorkspace()
             diffPreview = buildInlineDiffPreview(call.arguments, dryRunResult)
         }
 
@@ -519,11 +683,10 @@ class AgentLoopController(
                     riskTier = riskTier,
                     approvalState = ToolApprovalState.PENDING,
                     status = ToolCallStatus.PENDING_APPROVAL,
+                    evidenceId = source,
                     diffPreview = diffPreview
                 )
             )
-            callbacks.onToolCallsUpdated(traces.toList(), pendingApprovalCallId = callId)
-
             val decision = CompletableDeferred<Boolean>()
             pendingApproval = callId to decision
             if (cancelledByStop) {
@@ -532,13 +695,18 @@ class AgentLoopController(
             }
 
             val approved = try {
-                decision.await()
+                budget.approval {
+                    callbacks.onToolCallsUpdated(traces.toList(), pendingApprovalCallId = callId)
+                    decision.await()
+                }
             } finally {
                 if (pendingApproval?.first == callId) {
                     pendingApproval = null
                 }
             }
 
+            currentCoroutineContext().ensureActive()
+            if (revision != null) turn.checkWorkspace(revision)
             if (!approved) {
                 val rejectionOutput = "Tool call '${call.toolName}' was rejected by the user."
                 traces[traceIdx] = traces[traceIdx].copy(
@@ -547,10 +715,15 @@ class AgentLoopController(
                     output = rejectionOutput,
                     errorCode = USER_REJECTED_ERROR_CODE
                 )
+                if (turn != null && !retrieval) {
+                    val result = ToolExecutionResult(call.toolName, false, rejectionOutput, USER_REJECTED_ERROR_CODE)
+                    val record = turn.capture(traces[traceIdx], result, resolvedTool?.source)
+                    traces[traceIdx] = traces[traceIdx].withEvidence(record, false)
+                }
                 callbacks.onToolCallsUpdated(traces.toList(), pendingApprovalCallId = null)
-                stepObservations.add(
+                stepObservations.add(StepObservation(
                     "Tool ${call.toolName} (success=false, errorCode=$USER_REJECTED_ERROR_CODE):\n$rejectionOutput"
-                )
+                ))
                 return traceIdx
             }
 
@@ -568,6 +741,7 @@ class AgentLoopController(
                     argumentsJson = argumentsJson,
                     riskTier = riskTier,
                     approvalState = ToolApprovalState.AUTO_APPROVED,
+                    evidenceId = source,
                     status = ToolCallStatus.RUNNING,
                     diffPreview = diffPreview
                 )
@@ -581,8 +755,11 @@ class AgentLoopController(
             call.arguments
         }
 
+        currentCoroutineContext().ensureActive()
+        if (revision != null) turn.checkWorkspace(revision)
         val startedMs = clockMs()
-        val result = toolRegistry.invoke(call.toolName, execArgs)
+        val result = budget.active { registry.invoke(call.toolName, execArgs) }
+        turn?.checkWorkspace()
         val durationMs = (clockMs() - startedMs).coerceAtLeast(0L)
 
         val finalDiffPreview = if (call.toolName == ApplyPatchTool.TOOL_NAME) {
@@ -598,19 +775,38 @@ class AgentLoopController(
             durationMs = durationMs,
             diffPreview = finalDiffPreview
         )
+        val record = if (retrieval) null else turn?.capture(traces[traceIdx], result, resolvedTool?.source)
+        val summary = record?.let { ToolResultSummarizer.summarize(it, maxToolOutputChars) }
+        if (record != null) traces[traceIdx] = traces[traceIdx].withEvidence(record, summary?.hasMore == true)
+        if (retrieval) traces[traceIdx] = traces[traceIdx].copy(duplicatePage = result.metadata["duplicate"] == "true")
+        if (traces[traceIdx].duplicatePage) budget.duplicatePage()
         callbacks.onToolCallsUpdated(traces.toList(), pendingApprovalCallId = null)
 
-        val truncatedOutput = AgentPromptBuilder.truncateToolOutput(result.output, maxToolOutputChars)
         val observation = buildString {
             append("Tool ").append(call.toolName)
             append(" (success=").append(result.success)
-            if (!result.errorCode.isNullOrBlank()) {
-                append(", errorCode=").append(result.errorCode)
+            val errorCode = traces[traceIdx].errorCode
+            if (!errorCode.isNullOrBlank()) {
+                append(", errorCode=").append(errorCode)
             }
-            append("):\n").append(truncatedOutput)
+            if (record != null && summary != null) {
+                append(", source=").append(record.id ?: "unavailable")
+                append(", capture=").append(record.coverage).append(", store=").append(record.stored.storeCoverage)
+                if (summary.hasMore) append(", preview shortened")
+                append("):\n[tool data]\n")
+                if (summary.facts.isNotEmpty()) appendLine(summary.facts)
+                append(summary.text).append("\n[/tool data]")
+            } else if (retrieval) {
+                append("):\n").append(pageBody(result.output, traces[traceIdx].duplicatePage))
+            } else append("):\n").append(AgentPromptBuilder.truncateToolOutput(result.output, maxToolOutputChars))
         }
-        stepObservations.add(observation)
+        stepObservations.add(StepObservation(observation, record?.id ?: source?.takeIf { result.success }))
         return traceIdx
+    }
+
+    private fun pageBody(encoded: String, duplicate: Boolean): String = buildString {
+        append("[tool data]\n").append(encoded).append("\n[/tool data]")
+        if (duplicate) append("\nRepeated page. Use next cursor or narrow search.")
     }
 
     private fun buildInlineDiffPreview(

@@ -102,6 +102,7 @@ class DesktopViewModelFactory(
     private val container: DesktopAppContainer,
 ) {
     fun createModelsViewModel(): ModelsViewModel = ModelsViewModel(
+        chat = container.chatSessionController,
         catalogEntries = container.catalogEntries,
         ramClassifier = container.ramCompatibilityClassifier,
         memoryMonitor = container.memoryMonitor,
@@ -574,10 +575,12 @@ class DesktopAppContainer internal constructor(
             )
 
             val chatSessionController = ChatSessionController(
+                api = com.cinchrt.app.chat.HttpChatClient(com.cinchrt.desktop.storage.DesktopConnectionStore(secretVault)),
                 engine = inferenceEngine,
                 scope = appScope,
                 toolRegistryProvider = { dynamicToolRegistryManager.currentRegistry() },
                 connectivityProvider = connectivityProvider,
+                activeWorkspace = workspacesRepository.activeWorkspace,
                 workspaceContextProvider = {
                     workspacesRepository.activeWorkspace.value?.let { "${it.displayName} (${it.backing.name})" }
                 },

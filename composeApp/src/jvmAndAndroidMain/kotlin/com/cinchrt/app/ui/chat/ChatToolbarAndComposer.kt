@@ -313,6 +313,7 @@ private fun ConnectivityPill(
 
 @Composable
 internal fun ChatComposerDock(
+    destination: @Composable () -> Unit,
     uiState: ChatScreenUiState,
     isCompact: Boolean,
     onComposerChange: (String) -> Unit,
@@ -322,7 +323,7 @@ internal fun ChatComposerDock(
     onToggleAgentMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val placeholder = uiState.activeWorkspaceName?.takeIf { it.isNotBlank() }?.let {
+    val placeholder = if (uiState.apiActive) "Message the API model" else uiState.activeWorkspaceName?.takeIf { it.isNotBlank() }?.let {
         "Ask or run an agent task in $it…"
     } ?: "Ask a local coding question…"
 
@@ -404,91 +405,98 @@ internal fun ChatComposerDock(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // Model & Backend pill (toggles Runtime Config inspector/sheet)
-                    Surface(
-                        onClick = onToggleConfig,
-                        shape = CircleShape,
-                        color = if (isSelectedModelLoaded) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        border = BorderStroke(
-                            width = 1.dp,
+                    if (uiState.apiActive) {
+                        Text("API · Text only · Agent off", style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        // Model & Backend pill (toggles Runtime Config inspector/sheet)
+                        Surface(
+                            onClick = onToggleConfig,
+                            shape = CircleShape,
                             color = if (isSelectedModelLoaded) {
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
-                                MaterialTheme.colorScheme.outlineVariant
+                                MaterialTheme.colorScheme.surfaceVariant
                             },
-                        ),
-                        modifier = Modifier.testTag("chat_model_pill"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            StatusDot(color = dotColor, size = 6.dp)
-                            Text(
-                                text = modelPillLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
+                            border = BorderStroke(
+                                width = 1.dp,
                                 color = if (isSelectedModelLoaded) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.outlineVariant
                                 },
-                                maxLines = 1,
-                            )
-                            Icon(
-                                imageVector = Icons.Outlined.ExpandMore,
-                                contentDescription = "Toggle model settings",
-                                tint = if (isSelectedModelLoaded) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(14.dp),
+                            ),
+                            modifier = Modifier.testTag("chat_model_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                StatusDot(color = dotColor, size = 6.dp)
+                                Text(
+                                    text = modelPillLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelectedModelLoaded) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.ExpandMore,
+                                    contentDescription = "Toggle model settings",
+                                    tint = if (isSelectedModelLoaded) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+
+                        // Agent quick toggle chip
+                        ComposerStatusChip(
+                            label = "Agent",
+                            active = uiState.agentModeEnabled,
+                            activeContainer = MaterialTheme.colorScheme.primaryContainer,
+                            activeContent = MaterialTheme.colorScheme.onPrimaryContainer,
+                            onClick = onToggleAgentMode,
+                            isToggle = true,
+                            modifier = Modifier.testTag("chat_agent_chip"),
+                        )
+
+                        // Keep the full transcript viewport once a local conversation starts.
+                        if (uiState.messages.isNotEmpty()) Box(Modifier.height(36.dp)) { destination() }
+
+                        val hitlLabel = when (uiState.hitlApprovalMode) {
+                            HitlApprovalMode.STRICT_ASK_ALL -> "Strict"
+                            HitlApprovalMode.AUTO_READ_GATE_MUTATING -> "Gate"
+                            HitlApprovalMode.SESSION_TRUST -> "Trust"
+                        }
+                        val isTrust = uiState.hitlApprovalMode == HitlApprovalMode.SESSION_TRUST
+                        ComposerStatusChip(
+                            label = hitlLabel,
+                            active = isTrust,
+                            activeContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                            activeContent = MaterialTheme.colorScheme.onTertiaryContainer,
+                            onClick = onToggleConfig,
+                            modifier = Modifier.testTag("chat_hitl_chip"),
+                        )
+
+                        if (uiState.generationConfig.enableThinking) {
+                            ComposerStatusChip(
+                                label = "Think ${uiState.generationConfig.thinkingTokenBudget}",
+                                active = false,
+                                activeContainer = MaterialTheme.colorScheme.surfaceVariant,
+                                activeContent = MaterialTheme.colorScheme.onSurfaceVariant,
+                                monospace = true,
+                                onClick = onToggleConfig,
+                                modifier = Modifier.testTag("chat_think_chip"),
                             )
                         }
-                    }
-
-                    // Agent quick toggle chip
-                    ComposerStatusChip(
-                        label = "Agent",
-                        active = uiState.agentModeEnabled,
-                        activeContainer = MaterialTheme.colorScheme.primaryContainer,
-                        activeContent = MaterialTheme.colorScheme.onPrimaryContainer,
-                        onClick = onToggleAgentMode,
-                        isToggle = true,
-                        modifier = Modifier.testTag("chat_agent_chip"),
-                    )
-
-                    val hitlLabel = when (uiState.hitlApprovalMode) {
-                        HitlApprovalMode.STRICT_ASK_ALL -> "Strict"
-                        HitlApprovalMode.AUTO_READ_GATE_MUTATING -> "Gate"
-                        HitlApprovalMode.SESSION_TRUST -> "Trust"
-                    }
-                    val isTrust = uiState.hitlApprovalMode == HitlApprovalMode.SESSION_TRUST
-                    ComposerStatusChip(
-                        label = hitlLabel,
-                        active = isTrust,
-                        activeContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                        activeContent = MaterialTheme.colorScheme.onTertiaryContainer,
-                        onClick = onToggleConfig,
-                        modifier = Modifier.testTag("chat_hitl_chip"),
-                    )
-
-                    if (uiState.generationConfig.enableThinking) {
-                        ComposerStatusChip(
-                            label = "Think ${uiState.generationConfig.thinkingTokenBudget}",
-                            active = false,
-                            activeContainer = MaterialTheme.colorScheme.surfaceVariant,
-                            activeContent = MaterialTheme.colorScheme.onSurfaceVariant,
-                            monospace = true,
-                            onClick = onToggleConfig,
-                            modifier = Modifier.testTag("chat_think_chip"),
-                        )
                     }
                 }
 
@@ -522,7 +530,8 @@ internal fun ChatComposerDock(
                 } else {
                     Button(
                         onClick = onSend,
-                        enabled = uiState.composerText.isNotBlank(),
+                        enabled = uiState.composerText.isNotBlank() && !uiState.isLoadingModel &&
+                            (uiState.apiActive || uiState.loadedModelId != null),
                         shape = CircleShape,
                         contentPadding = if (isCompact) {
                             PaddingValues(horizontal = 14.dp, vertical = 8.dp)

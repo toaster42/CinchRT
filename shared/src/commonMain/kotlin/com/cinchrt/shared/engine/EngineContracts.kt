@@ -1,5 +1,6 @@
 package com.cinchrt.shared.engine
 
+import com.cinchrt.shared.benchmark.TokenProvenance
 import com.cinchrt.shared.model.BackendPolicy
 import com.cinchrt.shared.model.FallbackAttempt
 import com.cinchrt.shared.model.GenerationTelemetry
@@ -16,12 +17,36 @@ data class EngineLoadRequest(
     val cpuThreads: Int = 4
 )
 
+enum class GenerationControl { COMBINED, SEPARATE, UNVERIFIED }
+
+/** One immutable instance per successful engine load. Requested size alone does not prove capacity. */
+class ContextCapabilities(
+    val modelId: String,
+    val runtimeId: String,
+    val inferenceBackendId: String,
+    val contextWindowRequested: Int?,
+    val contextWindowVerified: Int? = null,
+    val contextWindowSimulated: Int? = null,
+    val templateOverheadTokens: Int? = null,
+    val generationControl: GenerationControl = GenerationControl.UNVERIFIED,
+    val countingMethod: TokenProvenance = TokenProvenance.UNAVAILABLE,
+    val countTokens: ((String) -> Int)? = null
+) {
+    init {
+        require(listOfNotNull(contextWindowRequested, contextWindowVerified, contextWindowSimulated).all { it > 0 })
+        require(templateOverheadTokens == null || templateOverheadTokens >= 0)
+        require((countingMethod == TokenProvenance.UNAVAILABLE) == (countTokens == null))
+    }
+}
+
 data class GenerationConfig(
     val maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS,
     val temperature: Float = 0.2f,
     val topK: Int = 40,
     val enableThinking: Boolean = true,
     val thinkingTokenBudget: Int = DEFAULT_THINKING_TOKEN_BUDGET,
+    // Checked at stream acquisition so a plan cannot cross a model swap.
+    val plannedContext: ContextCapabilities? = null,
 ) {
     companion object {
         const val DEFAULT_MAX_OUTPUT_TOKENS = 4096
@@ -44,12 +69,14 @@ interface BackendEngineFactory {
 }
 
 interface LoadedBackendEngine {
+    val contextCapabilities: ContextCapabilities? get() = null
     val backend: HardwareBackend
     fun generateStream(prompt: String, config: GenerationConfig): Flow<TokenStreamEvent>
     suspend fun close()
 }
 
 interface InferenceEngine {
+    val contextCapabilities: ContextCapabilities? get() = null
     val activeBackend: HardwareBackend?
     val fallbackHistory: List<FallbackAttempt>
     suspend fun load(request: EngineLoadRequest): Result<HardwareBackend>
