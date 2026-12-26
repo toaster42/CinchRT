@@ -1,0 +1,184 @@
+{
+  "graph": "e9aac12b38c6bc9112c34406ef405a398346e35c717a3990cbc7f995d35ec45f",
+  "approval": "09cb481620824d5bc16a8304289fdfd9de6da522b3c47bb80b115b6b9947566d",
+  "completed": {
+    "wire": "Inspected six owned files and boundary oracles. Shared execution scheduled at milestone integration.",
+    "scripts": "Inspected six owned files and boundary oracles. Shared execution scheduled at milestone integration.",
+    "store": "Inspected six owned files and boundary oracles. Shared execution scheduled at milestone integration.",
+    "capture": "Shared JVM 203 passed incl lifecycle and scripted fixture",
+    "tools": "Inspected cursor bounds and registry overlay, strict retrieval and stale approval tests queued for integration",
+    "plan": "Reviewed serialized preflight and active profile checks, full compile queued",
+    "usage": "Reviewed per-call debits, approval clock, cumulative telemetry, terminal paths. Integration underway.",
+    "docs": "Reviewed scope, profile settings and recovery guidance against code, links checked"
+  },
+  "worktree": "bf32c504e130324f8616407e99b7f4d5ea095d547aea9b6080eeaf638e9a0b25",
+  "lintBaseline": null,
+  "t3": {
+    "engine": "native",
+    "reason": "confirmed T3 session and available tools",
+    "batch": {},
+    "checks": {
+      "review": {
+        "status": "passed",
+        "ref": "/root/review3",
+        "evidence": "Independent review3 passed conflict invalidation and duplicate NONE protection, no remaining blockers",
+        "files": []
+      },
+      "qa": {
+        "status": "passed",
+        "ref": "/root/qa3",
+        "evidence": "QA3 verified 711 passes, zero skips, all 27 new oracles and AC-1..16. Parent confirmed Gradle exit 0.",
+        "files": []
+      }
+    },
+    "limit": 3,
+    "history": [
+      {
+        "task": "wire",
+        "status": "passed",
+        "ref": "/root/wire",
+        "evidence": "Inspected six owned files and boundary oracles. Shared execution scheduled at milestone integration.",
+        "files": [
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ExecutionResult.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/EvaluationRecord.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt"
+        ]
+      },
+      {
+        "task": "scripts",
+        "status": "passed",
+        "ref": "/root/scripts",
+        "evidence": "Inspected six owned files and boundary oracles. Shared execution scheduled at milestone integration.",
+        "files": [
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt"
+        ]
+      },
+      {
+        "task": "store",
+        "status": "passed",
+        "ref": "/root/store",
+        "evidence": "Inspected six owned files and boundary oracles. Shared execution scheduled at milestone integration.",
+        "files": [
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt"
+        ]
+      },
+      {
+        "task": "capture",
+        "status": "passed",
+        "ref": "/root/scripts",
+        "evidence": "Shared JVM 203 passed incl lifecycle and scripted fixture",
+        "files": [
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/AgentContracts.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/AgentLoopController.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/chat/ChatSessionController.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/tools/WorkspaceTools.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TurnContext.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt"
+        ]
+      },
+      {
+        "task": "tools",
+        "status": "passed",
+        "ref": "/root/store",
+        "evidence": "Inspected cursor bounds and registry overlay, strict retrieval and stale approval tests queued for integration",
+        "files": [
+          "composeApp/src/jvmAndAndroidMain/kotlin/com/cinchrt/app/ui/chat/ToolCallTimelineCard.kt",
+          "jvm-services/src/main/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManager.kt",
+          "jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/AgentContracts.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/AgentLoopController.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ToolResultSummarizer.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceTools.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt"
+        ]
+      },
+      {
+        "task": "plan",
+        "status": "passed",
+        "ref": "/root/wire",
+        "evidence": "Reviewed serialized preflight and active profile checks, full compile queued",
+        "files": [
+          "androidApp/src/main/kotlin/com/cinchrt/app/AppContainer.kt",
+          "desktopApp/src/main/kotlin/com/cinchrt/desktop/DesktopAppContainer.kt",
+          "jvm-services/src/main/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactory.kt",
+          "jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/AgentLoopController.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/AgentPromptBuilder.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/ActiveEngineManager.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/BackendResolver.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/EngineContracts.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/engine/FakeInferenceEngine.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ContextManager.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceTools.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt"
+        ]
+      },
+      {
+        "task": "usage",
+        "status": "passed",
+        "ref": "/root/scripts",
+        "evidence": "Reviewed per-call debits, approval clock, cumulative telemetry, terminal paths. Integration underway.",
+        "files": [
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/AgentLoopController.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/chat/ChatSessionController.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt",
+          "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TurnBudget.kt",
+          "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt"
+        ]
+      },
+      {
+        "task": "docs",
+        "status": "passed",
+        "ref": "/root/wire",
+        "evidence": "Reviewed scope, profile settings and recovery guidance against code, links checked",
+        "files": [
+          "README.md",
+          "docs/SMALL_CONTEXT_IMPLEMENTATION_PLAN.md",
+          "docs/HARNESS_DEVELOPMENT_REPORT.md"
+        ]
+      },
+      {
+        "checks": {
+          "review": {
+            "status": "failed",
+            "ref": "/root/review",
+            "evidence": "Stale observation and redaction issues",
+            "files": []
+          },
+          "qa": {
+            "status": "failed",
+            "ref": "/root/qa",
+            "evidence": "Prompt evidence and privacy gaps",
+            "files": []
+          }
+        },
+        "revision": "2d50519525fca1ed633985ba68afcef8bc8db552bef04e55ff0044175c9bacd4",
+        "remediation": "Bound observations and pages to source handles, expanded credential and thought redaction, validated Unicode queries, added shifted diagnostic prompt oracle"
+      },
+      {
+        "checks": {
+          "review": {
+            "status": "failed",
+            "ref": "/root/review2",
+            "evidence": "Known external patch conflict must invalidate prior reads",
+            "files": []
+          },
+          "qa": {
+            "status": "failed",
+            "ref": "/root/qa2",
+            "evidence": "Duplicate NONE adapter IDs not rejected",
+            "files": []
+          }
+        },
+        "revision": "4aa8c0719f0aecb23c39f677cf3ff44da4b8bb319d8ca1770ad48f451fcbc917",
+        "remediation": "Invalidate on PATCH_CONFLICT and index all adapter call identities before effects. Both regression tests failed on the pre-fix snapshot."
+      }
+    ],
+    "revision": "bf32c504e130324f8616407e99b7f4d5ea095d547aea9b6080eeaf638e9a0b25"
+  }
+}

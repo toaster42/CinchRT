@@ -1,0 +1,32 @@
+{
+  "command": ":shared:jvmTest --rerun --tests \"*TraceToolsTest\" --tests \"*ScriptedHarnessTest.bounded*\" :jvm-services:test --rerun --tests \"*DynamicToolRegistryManagerTest.reserved*\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+  "mutations": [
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceTools.kt",
+      "return ToolRegistry(base.listTools() + PageTool(false) + PageTool(true))",
+      "return base"
+    ],
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ToolResultSummarizer.kt",
+      "val text = record.text",
+      "val text = record.text.take(maxChars)"
+    ],
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/tools/WorkspaceTools.kt",
+      "requirePreview -> bytes.contentEquals(previewBytes)",
+      "requirePreview -> true"
+    ],
+    [
+      "jvm-services/src/main/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManager.kt",
+      "TraceToolNames.checkAvailable(composedTools.map { it.name })",
+      ""
+    ]
+  ],
+  "failures": {
+    "reservedTraceNamesCannotBeShadowed": "java.lang.AssertionError",
+    "summariesKeepDiagnosticsAndDoNotInferSuccess": "java.lang.AssertionError: Expected value to be true.",
+    "pagesReassembleAndRejectUnboundCursors": "java.lang.AssertionError: Expected value to be true.",
+    "strictNativeAndTextRetrievalShareSourceWithoutReplay": "java.lang.AssertionError: expected:<1> but was:<0>",
+    "boundedApprovalRejectsStaleTargetAndOverridesModelDryRun": "java.lang.AssertionError: expected:<PATCH_CONFLICT> but was:<null>"
+  }
+}

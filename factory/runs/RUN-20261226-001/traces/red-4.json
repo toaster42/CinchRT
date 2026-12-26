@@ -1,0 +1,21 @@
+{
+  "command": ":shared:jvmTest --rerun --tests \"*ContextManagerTest\" :jvm-services:test --rerun --tests \"*publishesRequestedWindowWithoutClaimingNativeEnforcement\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+  "mutations": [
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ContextManager.kt",
+      "SAFETY_MARGIN = 128",
+      "SAFETY_MARGIN = 10000"
+    ],
+    [
+      "jvm-services/src/main/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactory.kt",
+      "contextWindowRequested = engineSpec.maxNumTokens",
+      "contextWindowRequested = null"
+    ]
+  ],
+  "failures": {
+    "publishesRequestedWindowWithoutClaimingNativeEnforcement": "java.lang.AssertionError: expected:<4096> but was:<null>",
+    "recountsWholeSchemasAndReservesThinkingOnce": "java.lang.AssertionError: Expected value to be of type <com.cinchrt.shared.agent.context.ContextPlan$Ready (Kotlin reflection is not available)>, actual <class com.cinchrt.shared.agent.context.ContextPlan$Stop (Kotlin reflection is not avai",
+    "pageFitsBesidePinnedDiagnosticOnSmallWindow": "java.lang.AssertionError: expected:<FINAL_ANSWER> but was:<INPUT_TOO_LARGE>",
+    "onlyLoadedProfileCanAuthorizeADispatch": "java.lang.AssertionError: expected:<FINAL_ANSWER> but was:<INPUT_TOO_LARGE>"
+  }
+}

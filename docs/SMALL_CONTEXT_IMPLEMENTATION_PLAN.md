@@ -2,6 +2,20 @@
 
 Proposed for CinchRT at `c583392` · 25 December 2026 · [Harness development review](HARNESS_DEVELOPMENT_REPORT.md)
 
+## Implementation status
+
+[SPEC-013](../factory/specs/SPEC-013-small-context-agent-harness.md) implements the experimental Phases 0–3 path for scripted local agent turns. The original proposal, source references and checklists below describe the starting revision. Device calibration, rollout and Phases 4–6 remain separate work.
+
+| Area | Current behavior |
+| --- | --- |
+| Evaluation | [ScriptedHarnessTest](../shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt) exercises a disposable build fixture. [ExecutionResult](../shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ExecutionResult.kt) represents separate, combined or absent streams. [EvaluationRecord](../shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/EvaluationRecord.kt) defines separate v1 JSONL rows with an independent verdict, runtime and delegate IDs, token provenance and optional device measurements in MiB and milliseconds. Raw tool output stays outside these rows. |
+| Evidence | Each Bounded turn has a 128-record, 1 MiB UTF-8 payload allowance. The store records producer clipping and local retention separately. A short preview can still reference a complete record. Workspace changes cancel the turn, edits invalidate affected evidence and unknown mutations invalidate workspace-dependent records. Indexes, producer buffers and timeline history consume additional memory. |
+| Retrieval | `read_trace` and literal `search_trace` use one-based lines, a default of 20 and a maximum of 60 per page. Pages may shrink to fit the next request. Cursors expire with the turn. Invalid and duplicate lookups consume budget. Strict approval applies to these read-only calls. |
+| Planning | [ContextManagerTest](../shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt) exercises simulated windows of 2,048, 4,096 and 8,192. The fake profile uses UTF-8 byte length as a conservative estimate for its whitespace counter. With default generation settings the 4,096 profile reserves 1,024 for combined generation, 128 for template overhead and 128 for safety, leaving 2,816 for the fully rendered prompt. Mandatory overflow stops with `INPUT_TOO_LARGE`. |
+| Execution | Defaults are six tool rounds, seven generations, eight external actions, four retrievals, 28,672 cumulative tokens and 120,000 active milliseconds. Approval wait is excluded. Preview and authorized commit share one action. `BUDGET_EXHAUSTED` identifies the limiting dimension. Missing telemetry stays unknown. |
+
+For a developer trial, inject `AgentStrategy.Bounded` with a loaded `FakeInferenceEngine`. The Android and desktop LiteRT adapters report requested capacity and the active delegate. They do not establish an effective window or enforceable combined versus separate thinking limits. Bounded returns `UNSUPPORTED_CAPACITY` before dispatch on these unverified profiles. Keep `AgentStrategy.Legacy` as the default until matched device trials justify a change. Roll back by selecting Legacy for subsequent turns only. Never restart a running turn or replay its actions.
+
 ## Decision and scope
 
 Build a bounded working context for local agent mode on Android and desktop. Keep each tool's captured evidence separate from the short observation sent to the model. Let the model retrieve exact excerpts when necessary. Have the harness choose useful excerpts automatically so a small model can often finish without learning a new retrieval protocol.

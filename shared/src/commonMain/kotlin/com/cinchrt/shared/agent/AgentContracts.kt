@@ -1,6 +1,8 @@
 package com.cinchrt.shared.agent
 
 import com.cinchrt.shared.tools.AgentTool
+import com.cinchrt.shared.agent.context.ProducerCoverage
+import com.cinchrt.shared.agent.context.StoreCoverage
 import com.cinchrt.shared.tools.ToolSource
 import kotlinx.serialization.Serializable
 
@@ -81,7 +83,13 @@ data class ToolCallTrace(
     val output: String = "",
     val errorCode: String? = null,
     val durationMs: Long = 0L,
-    val diffPreview: InlineDiffPreview? = null
+    val diffPreview: InlineDiffPreview? = null,
+    val evidenceId: String? = null,
+    val producerCoverage: ProducerCoverage? = null,
+    val storeCoverage: StoreCoverage? = null,
+    val previewShortened: Boolean = false,
+    val workspaceRevision: Long? = null,
+    val duplicatePage: Boolean = false
 )
 
 /**

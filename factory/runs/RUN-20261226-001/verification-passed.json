@@ -1,0 +1,348 @@
+{
+  "runId": "RUN-20261226-001",
+  "specPath": "factory/specs/SPEC-013-small-context-agent-harness.md",
+  "specSha256": "611a0d622ea6ed9ac31eec6686758848ed841ac74a03d6dd90f8a4f31bfa7b2f",
+  "verifiedAtUtc": "2026-12-26T03:14:38.845125+00:00",
+  "reviewerApproved": true,
+  "qaApproved": true,
+  "revision": "bf32c504e130324f8616407e99b7f4d5ea095d547aea9b6080eeaf638e9a0b25",
+  "testCounts": {
+    "shared": {
+      "tests": 217,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "jvm-services": {
+      "tests": 114,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "composeApp": {
+      "tests": 15,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "desktopApp": {
+      "tests": 83,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "androidApp": {
+      "tests": 282,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "commands": [
+    {
+      "name": "Serialized compile, tests, lint and assembly",
+      "command": "gradle.bat :shared:jvmTestClasses :jvm-services:testClasses :composeApp:desktopTestClasses :desktopApp:testClasses :androidApp:compileDebugUnitTestKotlin :shared:jvmTest --rerun :jvm-services:test --rerun :composeApp:desktopTest --rerun :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun :androidApp:lintDebug :androidApp:assembleDebug --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+      "exitCode": 0
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "ScriptedHarnessTest legacyBatchMeasuresThreeLargeObservationsAndRejectsFalseSuccess, onlyExactEditWithFreshSuccessfulVerificationPasses and BoundedCaptureTest cover independent byte/verdict checks and both strategies."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "ScriptedHarnessTest.boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit verifies exact before/after compiler locations in dispatched prompts, no replay and false success rejection."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "EvaluationContractsTest.executionFixtures and TraceStoreTest.streamClippingRemainsIndependentOfStoreAndPreview cover stream shape, exit semantics and clipping."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "EvaluationContractsTest.evaluationRows verifies golden JSONL, null metrics, provenance, safe IDs and signed memory deltas. Existing benchmark suite rerun."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "BoundedCaptureTest.chatSnapshotsStrategyOnlyForLocalAgentTurns, existing chat/API and legacy AgentLoopController tests."
+    },
+    {
+      "id": "AC-6",
+      "status": "pass",
+      "evidence": "TraceStoreTest byteAndRecordLimitsPreserveAcceptedText and sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata exercise duplicate, UTF-8, credential and metadata limits."
+    },
+    {
+      "id": "AC-7",
+      "status": "pass",
+      "evidence": "TraceStoreTest.revisionsAndCloseAreLocalToTheTurn, BoundedCaptureTest.replacingWorkspaceWhileWaitingCancelsAndDropsEarlierEvidence and scripted stale page check."
+    },
+    {
+      "id": "AC-8",
+      "status": "pass",
+      "evidence": "TraceToolsTest.summariesKeepDiagnosticsAndDoNotInferSuccess plus scripted command fixture test exact excerpts, contradictions and unknowns."
+    },
+    {
+      "id": "AC-9",
+      "status": "pass",
+      "evidence": "TraceToolsTest.pagesReassembleAndRejectUnboundCursors and ContextManagerTest.pageFitsBesidePinnedDiagnosticOnSmallWindow cover literal search and bounded pagination."
+    },
+    {
+      "id": "AC-10",
+      "status": "pass",
+      "evidence": "DynamicToolRegistryManagerTest.reservedTraceNamesCannotBeShadowed, TraceToolsTest.strictNativeAndTextRetrievalShareSourceWithoutReplay and TurnBudgetTest.chargesRepeatedAndInvalidPagesSeparatelyFromActions. Reviewed timeline labels against trace fields."
+    },
+    {
+      "id": "AC-11",
+      "status": "pass",
+      "evidence": "AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes, ScriptedHarnessTest.boundedApprovalRejectsStaleTargetAndOverridesModelDryRun plus approval cancellation tests."
+    },
+    {
+      "id": "AC-12",
+      "status": "pass",
+      "evidence": "ContextManagerTest.onlyLoadedProfileCanAuthorizeADispatch and LiteRtLmBackendEngineFactoryTest.publishesRequestedWindowWithoutClaimingNativeEnforcement, shared capability wiring compiled on Android and desktop."
+    },
+    {
+      "id": "AC-13",
+      "status": "pass",
+      "evidence": "ContextManagerTest.recountsWholeSchemasAndReservesThinkingOnce and onlyLoadedProfileCanAuthorizeADispatch cover simulated windows, whole prompt accounting and preflight overflow."
+    },
+    {
+      "id": "AC-14",
+      "status": "pass",
+      "evidence": "TurnBudgetTest checks every batch member, active time, repeated and invalid retrievals, cumulative reservation and final boundary."
+    },
+    {
+      "id": "AC-15",
+      "status": "pass",
+      "evidence": "TurnBudgetTest.cancelledChatPublishesUsageWithoutExecutingPendingAction and missingTelemetryRetainsReservationAndNeverFabricatesTotals cover terminal usage and missing measurements."
+    },
+    {
+      "id": "AC-16",
+      "status": "pass",
+      "evidence": "Checked README and both design documents for Legacy default, simulated Bounded mode, lifetime, rollback and native limitations."
+    }
+  ],
+  "testOracles": [
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+      "testName": "boundedBuildRetainsEvidenceAcrossPreviewAndClosesOnReturn",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<[T1, T2, T3]> but was:<[X1, X2, X3]>",
+      "negativeCase": "boundedBuildRetainsEvidenceAcrossPreviewAndClosesOnReturn rejected the isolated regression: java.lang.AssertionError: expected:<[T1, T2, T3]> but was:<[X1, X2, X3]>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+      "testName": "chatSnapshotsStrategyOnlyForLocalAgentTurns",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | org.junit.ComparisonFailure: expected:<[T]1> but was:<[X]1>",
+      "negativeCase": "chatSnapshotsStrategyOnlyForLocalAgentTurns rejected the isolated regression: org.junit.ComparisonFailure: expected:<[T]1> but was:<[X]1>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+      "testName": "replacingWorkspaceWhileWaitingCancelsAndDropsEarlierEvidence",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: actual value is null",
+      "negativeCase": "replacingWorkspaceWhileWaitingCancelsAndDropsEarlierEvidence rejected the isolated regression: java.lang.AssertionError: actual value is null"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "checksEveryBatchMemberAndReservesFinalGeneration",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<1> but was:<2>",
+      "negativeCase": "checksEveryBatchMemberAndReservesFinalGeneration rejected the isolated regression: java.lang.AssertionError: expected:<1> but was:<2>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "chargesRepeatedAndInvalidPagesSeparatelyFromActions",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<1> but was:<2>",
+      "negativeCase": "chargesRepeatedAndInvalidPagesSeparatelyFromActions rejected the isolated regression: java.lang.AssertionError: expected:<1> but was:<2>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "missingTelemetryRetainsReservationAndNeverFabricatesTotals",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<0> but was:<1>",
+      "negativeCase": "missingTelemetryRetainsReservationAndNeverFabricatesTotals rejected the isolated regression: java.lang.AssertionError: expected:<0> but was:<1>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "cancelsInFlightToolAndExcludesHumanApprovalWait",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<1> but was:<2>",
+      "negativeCase": "cancelsInFlightToolAndExcludesHumanApprovalWait rejected the isolated regression: java.lang.AssertionError: expected:<1> but was:<2>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "cancelledChatPublishesUsageWithoutExecutingPendingAction",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<1> but was:<2>",
+      "negativeCase": "cancelledChatPublishesUsageWithoutExecutingPendingAction rejected the isolated regression: java.lang.AssertionError: expected:<1> but was:<2>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+      "testName": "pagesReassembleAndRejectUnboundCursors",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be true.",
+      "negativeCase": "pagesReassembleAndRejectUnboundCursors rejected the isolated regression: java.lang.AssertionError: Expected value to be true."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+      "testName": "summariesKeepDiagnosticsAndDoNotInferSuccess",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-3.json | gradle.bat :shared:jvmTest --rerun --tests \"*TraceToolsTest\" --tests \"*ScriptedHarnessTest.bounded*\" :jvm-services:test --rerun --tests \"*DynamicToolRegistryManagerTest.reserved*\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be true.",
+      "negativeCase": "summariesKeepDiagnosticsAndDoNotInferSuccess rejected the isolated regression: java.lang.AssertionError: Expected value to be true."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+      "testName": "strictNativeAndTextRetrievalShareSourceWithoutReplay",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-3.json | gradle.bat :shared:jvmTest --rerun --tests \"*TraceToolsTest\" --tests \"*ScriptedHarnessTest.bounded*\" :jvm-services:test --rerun --tests \"*DynamicToolRegistryManagerTest.reserved*\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<1> but was:<0>",
+      "negativeCase": "strictNativeAndTextRetrievalShareSourceWithoutReplay rejected the isolated regression: java.lang.AssertionError: expected:<1> but was:<0>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt",
+      "testName": "executionFixtures",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | org.junit.ComparisonFailure: expected:<{\"[schemaVersion\":1,\"callId\":\"e\",\"status\":\"EXITED\",\"exitCode\":null,\"streamMode\":\"COMBINED\",\"stdout\":null,\"stderr\":null,\"combined\":{\"text\":\"serial\",\"capturedBytes\":6,\"totalBytes\":null,\"truncated\":null,\"",
+      "negativeCase": "executionFixtures rejected the isolated regression: org.junit.ComparisonFailure: expected:<{\"[schemaVersion\":1,\"callId\":\"e\",\"status\":\"EXITED\",\"exitCode\":null,\"streamMode\":\"COMBINED\",\"stdout\":null,\"stderr\":null,\"combined\":{\"text\":\"serial\",\"capturedBytes\":6,\"totalBytes\":null,\"truncated\":null,\""
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt",
+      "testName": "evaluationRows",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be true.",
+      "negativeCase": "evaluationRows rejected the isolated regression: java.lang.AssertionError: Expected value to be true."
+    },
+    {
+      "file": "jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt",
+      "testName": "publishesRequestedWindowWithoutClaimingNativeEnforcement",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-4.json | gradle.bat :shared:jvmTest --rerun --tests \"*ContextManagerTest\" :jvm-services:test --rerun --tests \"*publishesRequestedWindowWithoutClaimingNativeEnforcement\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<4096> but was:<null>",
+      "negativeCase": "publishesRequestedWindowWithoutClaimingNativeEnforcement rejected the isolated regression: java.lang.AssertionError: expected:<4096> but was:<null>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "byteAndRecordLimitsPreserveAcceptedText",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | org.junit.ComparisonFailure: expected:<\ud83d\ude42\u00e9[]> but was:<\ud83d\ude42\u00e9[\ud83d\ude42]>",
+      "negativeCase": "byteAndRecordLimitsPreserveAcceptedText rejected the isolated regression: org.junit.ComparisonFailure: expected:<\ud83d\ude42\u00e9[]> but was:<\ud83d\ude42\u00e9[\ud83d\ude42]>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be false.",
+      "negativeCase": "sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata rejected the isolated regression: java.lang.AssertionError: Expected value to be false."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "revisionsAndCloseAreLocalToTheTurn",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be true.",
+      "negativeCase": "revisionsAndCloseAreLocalToTheTurn rejected the isolated regression: java.lang.AssertionError: Expected value to be true."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "streamClippingRemainsIndependentOfStoreAndPreview",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-6.json | gradle.bat :shared:jvmTest --rerun --tests \"*boundedApprovalRejectsStaleTargetAndOverridesModelDryRun\" --tests \"*streamClippingRemainsIndependentOfStoreAndPreview\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected an exception of class java.lang.IllegalArgumentException to be thrown, but was completed successfully with the result: <{}>.",
+      "negativeCase": "streamClippingRemainsIndependentOfStoreAndPreview rejected the isolated regression: java.lang.AssertionError: Expected an exception of class java.lang.IllegalArgumentException to be thrown, but was completed successfully with the result: <{}>."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt",
+      "testName": "boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<2> but was:<3>",
+      "negativeCase": "boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes rejected the isolated regression: java.lang.AssertionError: expected:<2> but was:<3>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-5.json | gradle.bat :shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be false.",
+      "negativeCase": "boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit rejected the isolated regression: java.lang.AssertionError: Expected value to be false."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "boundedApprovalRejectsStaleTargetAndOverridesModelDryRun",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-6.json | gradle.bat :shared:jvmTest --rerun --tests \"*boundedApprovalRejectsStaleTargetAndOverridesModelDryRun\" --tests \"*streamClippingRemainsIndependentOfStoreAndPreview\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be false.",
+      "negativeCase": "boundedApprovalRejectsStaleTargetAndOverridesModelDryRun rejected the isolated regression: java.lang.AssertionError: Expected value to be false."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "legacyBatchMeasuresThreeLargeObservationsAndRejectsFalseSuccess",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be false.",
+      "negativeCase": "legacyBatchMeasuresThreeLargeObservationsAndRejectsFalseSuccess rejected the isolated regression: java.lang.AssertionError: Expected value to be false."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "onlyExactEditWithFreshSuccessfulVerificationPasses",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-1.json | gradle.bat :shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be false.",
+      "negativeCase": "onlyExactEditWithFreshSuccessfulVerificationPasses rejected the isolated regression: java.lang.AssertionError: Expected value to be false."
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+      "testName": "onlyLoadedProfileCanAuthorizeADispatch",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-4.json | gradle.bat :shared:jvmTest --rerun --tests \"*ContextManagerTest\" :jvm-services:test --rerun --tests \"*publishesRequestedWindowWithoutClaimingNativeEnforcement\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<FINAL_ANSWER> but was:<INPUT_TOO_LARGE>",
+      "negativeCase": "onlyLoadedProfileCanAuthorizeADispatch rejected the isolated regression: java.lang.AssertionError: expected:<FINAL_ANSWER> but was:<INPUT_TOO_LARGE>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+      "testName": "pageFitsBesidePinnedDiagnosticOnSmallWindow",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-4.json | gradle.bat :shared:jvmTest --rerun --tests \"*ContextManagerTest\" :jvm-services:test --rerun --tests \"*publishesRequestedWindowWithoutClaimingNativeEnforcement\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: expected:<FINAL_ANSWER> but was:<INPUT_TOO_LARGE>",
+      "negativeCase": "pageFitsBesidePinnedDiagnosticOnSmallWindow rejected the isolated regression: java.lang.AssertionError: expected:<FINAL_ANSWER> but was:<INPUT_TOO_LARGE>"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+      "testName": "recountsWholeSchemasAndReservesThinkingOnce",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-4.json | gradle.bat :shared:jvmTest --rerun --tests \"*ContextManagerTest\" :jvm-services:test --rerun --tests \"*publishesRequestedWindowWithoutClaimingNativeEnforcement\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError: Expected value to be of type <com.cinchrt.shared.agent.context.ContextPlan$Ready (Kotlin reflection is not available)>, actual <class com.cinchrt.shared.agent.context.ContextPlan$Stop (Kotlin reflection is not avai",
+      "negativeCase": "recountsWholeSchemasAndReservesThinkingOnce rejected the isolated regression: java.lang.AssertionError: Expected value to be of type <com.cinchrt.shared.agent.context.ContextPlan$Ready (Kotlin reflection is not available)>, actual <class com.cinchrt.shared.agent.context.ContextPlan$Stop (Kotlin reflection is not avai"
+    },
+    {
+      "file": "jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt",
+      "testName": "reservedTraceNamesCannotBeShadowed",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "traces/red-3.json | gradle.bat :shared:jvmTest --rerun --tests \"*TraceToolsTest\" --tests \"*ScriptedHarnessTest.bounded*\" :jvm-services:test --rerun --tests \"*DynamicToolRegistryManagerTest.reserved*\" --continue \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline | java.lang.AssertionError",
+      "negativeCase": "reservedTraceNamesCannotBeShadowed rejected the isolated regression: java.lang.AssertionError"
+    }
+  ]
+}

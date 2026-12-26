@@ -49,6 +49,14 @@ New contributors and testers should start with the **[Developer Setup Guide](doc
 * **Transparent Reasoning & Tool Traces:** Collapsible **thinking trace** accordions (via LiteRT-LM's `thought` channel + budget control) and inline **tool call timeline** cards inside chat.
 * **Human-in-the-Loop (HITL):** Configurable approval gates before the agent writes files, applies patches, fetches URLs, or executes shell commands.
 
+#### Experimental small-context agent
+
+Android and desktop use **Legacy** by default. The **Bounded** strategy is an internal option for scripted local agent tests. There is no settings switch. Ordinary chat and API chat do not use the harness.
+
+Bounded keeps up to 128 records and 1 MiB of sanitized UTF-8 tool output in memory for one turn. The timeline distinguishes a shortened preview from missing output. The agent can use `read_trace` or `search_trace` to recover captured text under the current approval policy. It cannot recover bytes the tool never supplied. The store closes when the turn ends or the workspace changes. Chat history and tool allocations have separate memory costs.
+
+Script defaults allow six rounds, seven generations, eight external actions, four retrievals, 28,672 cumulative tokens and 120 seconds of active work. Approval wait is excluded. If required input cannot fit, shorten the request or disable unused tools. Native LiteRT window and generation controls remain unverified, so selecting Bounded there stops before inference. To roll back a developer trial, select Legacy for **new turns**. See the [implementation status and test profiles](docs/SMALL_CONTEXT_IMPLEMENTATION_PLAN.md#implementation-status).
+
 ### Workspace & Execution
 * **Flexible Project Access:** Open local device directories or clone repositories directly via built-in Git integration.
 * **Termux Integration:** Execute shell commands, build scripts, linters, and test suites on-device by bridging into Termux.

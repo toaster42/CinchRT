@@ -46,6 +46,25 @@ class DynamicToolRegistryManagerTest {
     val tempFolder = TemporaryFolder()
 
     @Test
+    fun reservedTraceNamesCannotBeShadowed() = runTest {
+        for (name in listOf("read_trace", "search_trace")) {
+            val error = runCatching {
+                DynamicToolRegistryManager(
+                    builtInTools = listOf(FakeBuiltInTool(name)),
+                    mcpServersFlow = MutableStateFlow(emptyList()),
+                    customToolsFlow = MutableStateFlow(emptyList()),
+                    mcpTransport = FakeMcpTransport(),
+                    customShellExecutor = FakeShellExecutor(),
+                    customWebhookExecutor = FakeWebhookExecutor(),
+                    connectivityProvider = NetworkConnectivityProvider { true },
+                    scope = backgroundScope,
+                )
+            }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException && error.message.orEmpty().contains("Reserved"))
+        }
+    }
+
+    @Test
     fun `preserves built-in tools unshadowed and omits disabled servers and disabled tools`() = runTest(UnconfinedTestDispatcher()) {
         val builtInRead = FakeBuiltInTool("read_file")
         val builtInRun = FakeBuiltInTool("run_command")

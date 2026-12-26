@@ -111,6 +111,10 @@ class ActiveEngineManager {
         }
 
         try {
+            if (config.plannedContext != null && config.plannedContext !== engine.contextCapabilities) {
+                send(TokenStreamEvent.Failed("CONTEXT_CHANGED", "Loaded model changed before generation."))
+                return@channelFlow
+            }
             engine.generateStream(prompt, config).collect { event ->
                 when (event) {
                     is TokenStreamEvent.Completed -> send(transformCompleted(engine, event))

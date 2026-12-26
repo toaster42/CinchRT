@@ -4,6 +4,12 @@
 
 **Keep the shared loop. Make its limits enforceable and its outcomes measurable before adding subagents.** CinchRT already runs a real read, act, observe and respond cycle. Its strongest evidence is a test that inspects the file before and after approval. Its biggest weakness is that a turn can consume more context and perform more work than the names of its limits suggest.
 
+## Implementation follow-up
+
+The findings and verification counts below describe revision `c583392`. They remain the baseline for the Legacy strategy. [SPEC-013](../factory/specs/SPEC-013-small-context-agent-harness.md) adds an internal Bounded strategy for local agent trials. It checks the final rendered prompt, accounts for each proposed action and retrieval, and keeps captured evidence available only within the turn. The scripted build verifier checks the final file bytes and the latest verification revision independently of the answer text. A `FINAL_ANSWER` stop can therefore accompany a failed evaluation.
+
+The scripted windows simulate capacity. Neither the measured performance of a device nor native enforcement of output and thinking limits follows from these fixtures. Android and desktop still default to Legacy. See [implementation status](SMALL_CONTEXT_IMPLEMENTATION_PLAN.md#implementation-status) for scope, limits and rollback.
+
 ## Reference and scope
 
 I compared the [workshop](https://www.youtube.com/watch?v=hUCn9ZnXujQ) using YouTube's description and chapter times, [AI Engineer’s illustrated walkthrough](https://ai.engineer/talks/hUCn9ZnXujQ-build-coding-agent-harness-from-empty-loop) and [Tejas Kumar’s companion article](https://tej.as/blog/how-to-build-a-coding-agent-harness). Direct playback was unavailable and the caption request returned no text. The linked [basically-ai-harness README](https://github.com/TejasQ/basically-ai-harness) describes an earlier browser demo. I used its verification example separately from the coding workshop.

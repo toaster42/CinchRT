@@ -580,6 +580,7 @@ class DesktopAppContainer internal constructor(
                 scope = appScope,
                 toolRegistryProvider = { dynamicToolRegistryManager.currentRegistry() },
                 connectivityProvider = connectivityProvider,
+                activeWorkspace = workspacesRepository.activeWorkspace,
                 workspaceContextProvider = {
                     workspacesRepository.activeWorkspace.value?.let { "${it.displayName} (${it.backing.name})" }
                 },

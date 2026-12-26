@@ -1,0 +1,21 @@
+{
+  "command": ":shared:jvmTest --rerun --tests \"*TurnBudgetTest\" --tests \"*AgentLoopControllerTest.boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes\" --tests \"*boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit\" --tests \"*sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata\" --tests \"*pagesReassembleAndRejectUnboundCursors\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+  "mutations": [
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TurnBudget.kt",
+      "return usage.copy(activeMs = elapsed)",
+      "return usage.copy(activeMs = elapsed, generations = usage.generations + 1)"
+    ]
+  ],
+  "failures": {
+    "boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes": "java.lang.AssertionError: expected:<2> but was:<3>",
+    "sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata": "java.lang.AssertionError: Expected value to be false.",
+    "pagesReassembleAndRejectUnboundCursors": "java.lang.AssertionError: Expected value to be true.",
+    "boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit": "java.lang.AssertionError: Expected value to be false.",
+    "missingTelemetryRetainsReservationAndNeverFabricatesTotals": "java.lang.AssertionError: expected:<0> but was:<1>",
+    "cancelledChatPublishesUsageWithoutExecutingPendingAction": "java.lang.AssertionError: expected:<1> but was:<2>",
+    "chargesRepeatedAndInvalidPagesSeparatelyFromActions": "java.lang.AssertionError: expected:<1> but was:<2>",
+    "cancelsInFlightToolAndExcludesHumanApprovalWait": "java.lang.AssertionError: expected:<1> but was:<2>",
+    "checksEveryBatchMemberAndReservesFinalGeneration": "java.lang.AssertionError: expected:<1> but was:<2>"
+  }
+}

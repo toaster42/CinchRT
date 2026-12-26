@@ -9,6 +9,11 @@ import com.cinchrt.shared.agent.ThinkingStreamSplitter
 import com.cinchrt.shared.agent.ToolApprovalState
 import com.cinchrt.shared.agent.ToolCallStatus
 import com.cinchrt.shared.agent.ToolCallTrace
+import com.cinchrt.shared.benchmark.AgentStrategy
+import com.cinchrt.shared.benchmark.StopCode
+import com.cinchrt.shared.benchmark.StopReason
+import com.cinchrt.shared.benchmark.TurnLimits
+import com.cinchrt.shared.benchmark.TurnUsage
 import com.cinchrt.shared.engine.EngineLoadRequest
 import com.cinchrt.shared.engine.GenerationConfig
 import com.cinchrt.shared.engine.InferenceEngine
@@ -18,6 +23,7 @@ import com.cinchrt.shared.model.GenerationTelemetry
 import com.cinchrt.shared.model.HardwareBackend
 import com.cinchrt.shared.tools.ToolRegistry
 import com.cinchrt.shared.web.NetworkConnectivityProvider
+import com.cinchrt.shared.workspace.WorkspaceRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -56,7 +62,9 @@ data class ChatTurn(
     val thinkingText: String = "",
     val thinkingDurationMs: Long = 0L,
     val isThinking: Boolean = false,
-    val toolCalls: List<ToolCallTrace> = emptyList()
+    val toolCalls: List<ToolCallTrace> = emptyList(),
+    val stopReason: StopReason? = null,
+    val usage: TurnUsage? = null
 )
 
 data class ChatUiState(
@@ -94,7 +102,10 @@ class ChatSessionController(
     private val connectivityProvider: NetworkConnectivityProvider? = null,
     private val workspaceContextProvider: () -> String? = { null },
     private val maxToolSteps: Int = AgentLoopController.DEFAULT_MAX_TOOL_STEPS,
-    private val api: ChatCompletionClient? = null
+    private val api: ChatCompletionClient? = null,
+    private val agentStrategyProvider: () -> AgentStrategy = { AgentStrategy.Legacy },
+    private val activeWorkspace: StateFlow<WorkspaceRecord?>? = null,
+    private val agentLimits: TurnLimits = TurnLimits()
 ) {
     companion object {
         const val DEFAULT_TOKEN_BATCH_INTERVAL_MS: Long = 50L
@@ -265,6 +276,8 @@ class ChatSessionController(
         } else if (currentState.loadedModelId == null) return null
         val request = history + ApiMessage(ChatRole.USER, trimmedPrompt)
         val isAgentMode = currentState.agentModeEnabled
+        val strategy = if (remote == null && isAgentMode) agentStrategyProvider() else AgentStrategy.Legacy
+        val workspaceSnapshot = if (strategy == AgentStrategy.Bounded) activeWorkspace?.value else null
         val config = currentState.generationConfig
         val historySnapshot = buildConversationHistory(currentState.messages)
 
@@ -279,6 +292,7 @@ class ChatSessionController(
         val assistantTurn = ChatTurn(
             id = assistantTurnId,
             role = ChatRole.ASSISTANT,
+            usage = if (remote == null && isAgentMode) TurnUsage() else null,
             text = "",
             timestamp = now,
             isStreaming = true
@@ -302,6 +316,8 @@ class ChatSessionController(
                 runApiTurn(remote, request, streamState)
             } else if (isAgentMode) {
                 runAgentTurn(
+                    strategy = strategy,
+                    workspaceSnapshot = workspaceSnapshot,
                     currentJob = currentJob,
                     streamState = streamState,
                     assistantTurnId = assistantTurnId,
@@ -739,6 +755,8 @@ class ChatSessionController(
     }
 
     private suspend fun runAgentTurn(
+        strategy: AgentStrategy,
+        workspaceSnapshot: WorkspaceRecord?,
         currentJob: Job?,
         streamState: ActiveStreamState,
         assistantTurnId: String,
@@ -748,6 +766,9 @@ class ChatSessionController(
     ) {
         val registry = toolRegistryProvider() ?: ToolRegistry(emptyList())
         val loop = AgentLoopController(
+            strategy = strategy,
+            limits = agentLimits,
+            activeWorkspace = activeWorkspace,
             engine = engine,
             toolRegistry = registry,
             connectivityProvider = connectivityProvider,
@@ -758,6 +779,12 @@ class ChatSessionController(
         activeAgentLoop = loop
 
         val callbacks = object : AgentTurnCallbacks {
+            override fun onTerminal(reason: StopReason, usage: TurnUsage) {
+                updateTurn(assistantTurnId) { turn ->
+                    turn.copy(stopReason = if (turn.wasCancelled) StopReason(StopCode.CANCELLED) else reason, usage = usage)
+                }
+            }
+
             override fun onThinkingUpdated(
                 thinkingText: String,
                 thinkingDurationMs: Long,
@@ -806,6 +833,7 @@ class ChatSessionController(
 
         try {
             val result = loop.runTurn(
+                workspaceSnapshot = workspaceSnapshot,
                 userPrompt = trimmedPrompt,
                 conversationHistory = historySnapshot,
                 generationConfig = config,
@@ -977,6 +1005,7 @@ class ChatSessionController(
                         thinkingDurationMs = maxOf(turn.thinkingDurationMs, bufferedThinkingDuration),
                         isThinking = false,
                         toolCalls = cancelActiveTraces(turn.toolCalls),
+                        stopReason = if (turn.usage != null) StopReason(StopCode.CANCELLED) else turn.stopReason,
                         isStreaming = false,
                         wasCancelled = true
                     )

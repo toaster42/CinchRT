@@ -529,6 +529,7 @@ class AppContainer internal constructor(
             scope = scope,
             toolRegistryProvider = { dynamicToolRegistryManager.currentRegistry() },
             connectivityProvider = connectivityProvider,
+            activeWorkspace = workspacesRepository.activeWorkspace,
             workspaceContextProvider = {
                 workspacesRepository.activeWorkspace.value?.let { "${it.displayName} (${it.backing.name})" }
             },

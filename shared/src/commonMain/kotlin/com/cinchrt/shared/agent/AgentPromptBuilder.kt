@@ -53,7 +53,8 @@ object AgentPromptBuilder {
         availableTools: List<AgentTool>,
         isOnline: Boolean,
         workspaceContext: String?,
-        maxContextChars: Int = DEFAULT_MAX_CONTEXT_CHARS
+        maxContextChars: Int = DEFAULT_MAX_CONTEXT_CHARS,
+        wholeSchemas: Boolean = false
     ): String {
         val advertisedTools = if (isOnline) {
             availableTools
@@ -61,7 +62,7 @@ object AgentPromptBuilder {
             availableTools.filterNot { it.name in WEB_TOOL_NAMES || it.requiresNetwork }
         }
 
-        val systemSection = buildSystemSection(advertisedTools, workspaceContext)
+        val systemSection = buildSystemSection(advertisedTools, workspaceContext, wholeSchemas)
         val observationsSection = buildObservationsSection(stepObservations)
         val userSection = "User Request:\n$userPrompt"
 
@@ -87,7 +88,8 @@ object AgentPromptBuilder {
 
     private fun buildSystemSection(
         tools: List<AgentTool>,
-        workspaceContext: String?
+        workspaceContext: String?,
+        wholeSchemas: Boolean
     ): String = buildString {
         appendLine("You are CinchRT, a local on-device coding assistant.")
         appendLine("When you need to invoke a tool, respond ONLY with a JSON object matching:")
@@ -109,7 +111,7 @@ object AgentPromptBuilder {
                     ?.let {
                         JsonSchemaPromptFormatter.clampSingleLine(
                             it,
-                            JsonSchemaPromptFormatter.DEFAULT_MAX_SCHEMA_CHARS
+                            if (wholeSchemas) Int.MAX_VALUE else JsonSchemaPromptFormatter.DEFAULT_MAX_SCHEMA_CHARS
                         )
                     }
                     ?: TOOL_SCHEMAS[tool.name]

@@ -140,7 +140,17 @@ class FakeBackendEngineFactory(
         val engine = FakeLoadedBackendEngine(
             backend = backend,
             configProvider = { config },
-            onClosed = onEngineClosed
+            onClosed = onEngineClosed,
+            contextCapabilities = request.maxTokens.takeIf { it > 0 }?.let { window ->
+                ContextCapabilities(
+                    modelId = request.modelId, runtimeId = "fake", inferenceBackendId = backend.name,
+                    contextWindowRequested = window, contextWindowSimulated = window,
+                    templateOverheadTokens = 128, generationControl = GenerationControl.COMBINED,
+                    countingMethod = com.cinchrt.shared.benchmark.TokenProvenance.ESTIMATED,
+                    // Upper bound on the fake engine's whitespace-token prefill, including long lines.
+                    countTokens = { it.encodeToByteArray().size.coerceAtLeast(1) }
+                )
+            }
         )
         stateMutex.withLock {
             _createdEngines = _createdEngines + engine
@@ -156,7 +166,8 @@ class FakeBackendEngineFactory(
 class FakeLoadedBackendEngine(
     override val backend: HardwareBackend,
     private val configProvider: () -> FakeInferenceConfig,
-    private val onClosed: (suspend (FakeLoadedBackendEngine) -> Unit)? = null
+    private val onClosed: (suspend (FakeLoadedBackendEngine) -> Unit)? = null,
+    override val contextCapabilities: ContextCapabilities? = null
 ) : LoadedBackendEngine {
 
     private val closeMutex = Mutex()
@@ -212,11 +223,18 @@ class FakeLoadedBackendEngine(
 
             val chunks = buildList {
                 var answerCount = 0
+                var thinkingCount = 0
+                val bounded = config.plannedContext != null
                 for (chunk in rawChunks) {
                     when (chunk) {
-                        is FakeStreamChunk.Thinking -> if (config.enableThinking) add(chunk)
+                        is FakeStreamChunk.Thinking -> if (config.enableThinking &&
+                            (!bounded || (thinkingCount < config.thinkingTokenBudget &&
+                                answerCount + thinkingCount < config.maxOutputTokens))) {
+                            add(chunk)
+                            if (bounded) thinkingCount++
+                        }
                         is FakeStreamChunk.Answer -> {
-                            if (config.maxOutputTokens < 0 || answerCount < config.maxOutputTokens) {
+                            if (config.maxOutputTokens < 0 || answerCount + thinkingCount < config.maxOutputTokens) {
                                 add(chunk)
                                 answerCount += 1
                             }
@@ -370,6 +388,9 @@ class FakeInferenceEngine(
         set(value) {
             factory.config = value
         }
+
+    override val contextCapabilities: ContextCapabilities?
+        get() = resolver.contextCapabilities
 
     override val activeBackend: HardwareBackend?
         get() = resolver.activeBackend

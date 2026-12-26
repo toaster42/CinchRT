@@ -1,0 +1,197 @@
+{
+  "baseRef": "HEAD",
+  "inspectedTestFiles": [
+    "jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt",
+    "jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt"
+  ],
+  "newTestFiles": [
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+    "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt"
+  ],
+  "newTestFunctions": [
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+      "testName": "boundedBuildRetainsEvidenceAcrossPreviewAndClosesOnReturn"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+      "testName": "chatSnapshotsStrategyOnlyForLocalAgentTurns"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+      "testName": "replacingWorkspaceWhileWaitingCancelsAndDropsEarlierEvidence"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "checksEveryBatchMemberAndReservesFinalGeneration"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "chargesRepeatedAndInvalidPagesSeparatelyFromActions"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "missingTelemetryRetainsReservationAndNeverFabricatesTotals"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "cancelsInFlightToolAndExcludesHumanApprovalWait"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "testName": "cancelledChatPublishesUsageWithoutExecutingPendingAction"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+      "testName": "pagesReassembleAndRejectUnboundCursors"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+      "testName": "summariesKeepDiagnosticsAndDoNotInferSuccess"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+      "testName": "strictNativeAndTextRetrievalShareSourceWithoutReplay"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt",
+      "testName": "executionFixtures"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt",
+      "testName": "evaluationRows"
+    },
+    {
+      "file": "jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt",
+      "testName": "publishesRequestedWindowWithoutClaimingNativeEnforcement"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "byteAndRecordLimitsPreserveAcceptedText"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "revisionsAndCloseAreLocalToTheTurn"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "testName": "streamClippingRemainsIndependentOfStoreAndPreview"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt",
+      "testName": "boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "boundedPromptsDropOldDiagnosticAndRetrievedPageAfterEdit"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "boundedApprovalRejectsStaleTargetAndOverridesModelDryRun"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "legacyBatchMeasuresThreeLargeObservationsAndRejectsFalseSuccess"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "testName": "onlyExactEditWithFreshSuccessfulVerificationPasses"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+      "testName": "onlyLoadedProfileCanAuthorizeADispatch"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+      "testName": "pageFitsBesidePinnedDiagnosticOnSmallWindow"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+      "testName": "recountsWholeSchemasAndReservesThinkingOnce"
+    },
+    {
+      "file": "jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt",
+      "testName": "reservedTraceNamesCannotBeShadowed"
+    }
+  ],
+  "hardViolations": [],
+  "modifiedTestDiffs": [
+    {
+      "file": "jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 8,
+      "diffPreview": "diff --git a/jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt b/jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt\nindex 1216252..f110e19 100644\n--- a/jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt\n+++ b/jvm-services/src/test/kotlin/com/cinchrt/app/runtime/LiteRtLmBackendEngineFactoryTest.kt\n@@ -133,6 +133,24 @@ class LiteRtLmBackendEngineFactoryTest {\n         assertEquals(\"Corrupt model header\", genericError.message)\n     }\n \n+    @Test\n+    fun publishesRequestedWindowWithoutClaimingNativeEnforcement() = runTest {\n+        val engine = LiteRtLmInferenceEngine(\n+            LiteRtLmBackendEngineFactory(FakeLiteRtLmClient { StubSessionAdapter() }, StubMemoryMonitor())\n+        )\n+        assertNull(engine.contextCapabilities)\n+        engine.load(sampleRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU), maxTokens = 4096)).getOrThrow()\n+        val profile = checkNotNull(engine.contextCapabilities)\n+        assertEquals(4096, profile.contextWindowRequested)\n+        assertEquals(\"CPU\", profile.inferenceBackendId)\n+        assertNull(profile.contextWindowVerified)\n+        assertNull(profile.contextWindowSimulated)\n+        assertNull(profile.countTokens)\n+        assertEquals(com.cinchrt.shared.engine.GenerationControl.UNVERIFIED, profile.generationControl)\n+        engine.unload()\n+        assertNull(engine.contextCapabilities)\n+    }\n+\n     @Test\n     fun `records FallbackAttempt chain when GPU and NPU fail before CPU succeeds`() = runTest {\n         val cpuSession = StubSessionAdapter()\n"
+    },
+    {
+      "file": "jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 1,
+      "diffPreview": "diff --git a/jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt b/jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt\nindex 158046f..b8ec9e7 100644\n--- a/jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt\n+++ b/jvm-services/src/test/kotlin/com/cinchrt/app/tools/DynamicToolRegistryManagerTest.kt\n@@ -45,6 +45,25 @@ class DynamicToolRegistryManagerTest {\n     @get:Rule\n     val tempFolder = TemporaryFolder()\n \n+    @Test\n+    fun reservedTraceNamesCannotBeShadowed() = runTest {\n+        for (name in listOf(\"read_trace\", \"search_trace\")) {\n+            val error = runCatching {\n+                DynamicToolRegistryManager(\n+                    builtInTools = listOf(FakeBuiltInTool(name)),\n+                    mcpServersFlow = MutableStateFlow(emptyList()),\n+                    customToolsFlow = MutableStateFlow(emptyList()),\n+                    mcpTransport = FakeMcpTransport(),\n+                    customShellExecutor = FakeShellExecutor(),\n+                    customWebhookExecutor = FakeWebhookExecutor(),\n+                    connectivityProvider = NetworkConnectivityProvider { true },\n+                    scope = backgroundScope,\n+                )\n+            }.exceptionOrNull()\n+            assertTrue(error is IllegalArgumentException && error.message.orEmpty().contains(\"Reserved\"))\n+        }\n+    }\n+\n     @Test\n     fun `preserves built-in tools unshadowed and omits disabled servers and disabled tools`() = runTest(UnconfinedTestDispatcher()) {\n         val builtInRead = FakeBuiltInTool(\"read_file\")\n"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 9,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt\nindex 0fa02d2..8784129 100644\n--- a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/AgentLoopControllerTest.kt\n@@ -1,6 +1,8 @@\n package com.cinchrt.shared.agent\n \n import com.cinchrt.shared.engine.EngineLoadRequest\n+import com.cinchrt.shared.benchmark.AgentStrategy\n+import com.cinchrt.shared.benchmark.TurnLimits\n import com.cinchrt.shared.engine.FakeInferenceConfig\n import com.cinchrt.shared.engine.FakeInferenceEngine\n import com.cinchrt.shared.engine.FakeStreamChunk\n@@ -111,6 +113,46 @@ class AgentLoopControllerTest {\n         )\n     }\n \n+    @Test\n+    fun boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes() = runTest {\n+        for (outcome in listOf(\"approve\", \"stale\", \"reject\", \"trust\")) {\n+            val fs = InMemoryWorkspaceFileSystem(mapOf(\"a.txt\" to \"old\\n\"))\n+            var step = 0\n+            val engine = FakeInferenceEngine(FakeInferenceConfig(chunkMatcher = {\n+                if (step++ == 0) listOf(FakeStreamChunk.ToolCall(\"apply_patch\", buildJsonObject {\n+                    put(\"path\", \"a.txt\")\n+                    put(\"patch\", \"@@ -1 +1 @@\\n-old\\n+new\\n\")\n+                    put(\"dryRun\", outcome == \"trust\")\n+                })) else listOf(FakeStreamChunk.Answer(\"done\"))\n+            }))\n+            loadEngine(engine)\n+            val loop = AgentLoopController(engine, CoreCodingTools.createRegistry(fs, NoOpCommandExecutor()),\n+                strategy = AgentStrategy.Bounded, limits = TurnLimits(maxExternalActions = 1))\n+            val mode = if (outcome == \"trust\") HitlApprovalMode.SESSION_TRUST else HitlApprovalMode.AUTO_READ_GATE_MUTATING\n+            val result = loop.runTurn(\"patch\", hitlModeProvider = { mode }, callbacks = object : AgentTurnCallbacks {\n+       "
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 24,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt\nnew file mode 100644\nindex 0000000..1fb3287\n--- /dev/null\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/BoundedCaptureTest.kt\n@@ -0,0 +1,113 @@\n+package com.cinchrt.shared.agent\n+\n+import com.cinchrt.shared.agent.context.StoreCoverage\n+import com.cinchrt.shared.agent.context.TraceStore\n+import com.cinchrt.shared.benchmark.AgentStrategy\n+import com.cinchrt.shared.chat.ChatSessionController\n+import com.cinchrt.shared.engine.EngineLoadRequest\n+import com.cinchrt.shared.engine.FakeInferenceConfig\n+import com.cinchrt.shared.engine.FakeInferenceEngine\n+import com.cinchrt.shared.engine.FakeStreamChunk\n+import com.cinchrt.shared.model.BackendPolicy\n+import com.cinchrt.shared.model.HardwareBackend\n+import com.cinchrt.shared.tools.AgentTool\n+import com.cinchrt.shared.tools.ToolExecutionResult\n+import com.cinchrt.shared.tools.ToolRegistry\n+import com.cinchrt.shared.workspace.WorkspaceBacking\n+import com.cinchrt.shared.workspace.WorkspaceRecord\n+import kotlinx.coroutines.CancellationException\n+import kotlinx.coroutines.CompletableDeferred\n+import kotlinx.coroutines.async\n+import kotlinx.coroutines.flow.MutableStateFlow\n+import kotlinx.coroutines.test.runTest\n+import kotlinx.serialization.json.JsonObject\n+import kotlin.test.Test\n+import kotlin.test.assertEquals\n+import kotlin.test.assertFailsWith\n+import kotlin.test.assertFalse\n+import kotlin.test.assertNotNull\n+import kotlin.test.assertNull\n+import kotlin.test.assertTrue\n+\n+class BoundedCaptureTest {\n+    private val load = EngineLoadRequest(\"fixture\", \"fake\", \"cache\", BackendPolicy.Strict(HardwareBackend.CPU))\n+    private val args = JsonObject(emptyMap())\n+    private val read = object : AgentTool {\n+        override val name = \"read_file\"\n+        override val description = \"Fixture input\"\n+        override suspend fun execute(arguments: JsonObjec"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 38,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt\nnew file mode 100644\nindex 0000000..7b7264e\n--- /dev/null\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt\n@@ -0,0 +1,227 @@\n+package com.cinchrt.shared.agent\n+\n+import com.cinchrt.shared.engine.EngineLoadRequest\n+import com.cinchrt.shared.engine.FakeInferenceConfig\n+import com.cinchrt.shared.engine.FakeInferenceEngine\n+import com.cinchrt.shared.engine.FakeStreamChunk\n+import com.cinchrt.shared.model.BackendPolicy\n+import com.cinchrt.shared.model.HardwareBackend\n+import com.cinchrt.shared.tools.AgentTool\n+import com.cinchrt.shared.tools.ApplyPatchTool\n+import com.cinchrt.shared.tools.ReadFileTool\n+import com.cinchrt.shared.tools.ToolExecutionResult\n+import com.cinchrt.shared.tools.ToolRegistry\n+import com.cinchrt.shared.workspace.WorkspaceFileEntry\n+import com.cinchrt.shared.workspace.WorkspaceFileSystem\n+import kotlinx.coroutines.coroutineScope\n+import kotlinx.coroutines.launch\n+import kotlinx.coroutines.test.runTest\n+import kotlinx.serialization.json.JsonObject\n+import kotlinx.serialization.json.buildJsonObject\n+import kotlinx.serialization.json.put\n+import kotlin.test.Test\n+import kotlin.test.assertContentEquals\n+import kotlin.test.assertEquals\n+import kotlin.test.assertFalse\n+import kotlin.test.assertNull\n+import kotlin.test.assertTrue\n+\n+private const val SOURCE = \"src/\u8a08\u7b97.kt\"\n+private const val ORIGINAL = \"val sum = total\\n\"\n+private const val EXPECTED = \"val total = 2\\nval sum = total\\n\"\n+\n+private fun buildLog(line: Int) = (1..400).joinToString(\"\\n\") {\n+    when (it) {\n+        2 -> \"Old.kt:7: warning: deprecated API\"\n+        100 -> \"\ud83e\uddea\".repeat(2500)\n+        327 -> \"$SOURCE:$line:11: error: unresolved reference: total\"\n+        400 -> \"BUILD FAILED\"\n+        else -> \"Compiling dependency $it of 400\"\n+    }\n+}\n+\n+/** Only this in-memory file can be modified. N"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 45,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt\nnew file mode 100644\nindex 0000000..50815c2\n--- /dev/null\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/TurnBudgetTest.kt\n@@ -0,0 +1,164 @@\n+package com.cinchrt.shared.agent\n+\n+import com.cinchrt.shared.benchmark.AgentStrategy\n+import com.cinchrt.shared.benchmark.BudgetDimension\n+import com.cinchrt.shared.benchmark.StopCode\n+import com.cinchrt.shared.benchmark.StopReason\n+import com.cinchrt.shared.benchmark.TokenProvenance\n+import com.cinchrt.shared.benchmark.TurnLimits\n+import com.cinchrt.shared.chat.ChatSessionController\n+import com.cinchrt.shared.engine.EngineLoadRequest\n+import com.cinchrt.shared.engine.FakeInferenceConfig\n+import com.cinchrt.shared.engine.FakeInferenceEngine\n+import com.cinchrt.shared.engine.FakeStreamChunk\n+import com.cinchrt.shared.engine.GenerationConfig\n+import com.cinchrt.shared.engine.InferenceEngine\n+import com.cinchrt.shared.engine.TokenStreamEvent\n+import com.cinchrt.shared.model.BackendPolicy\n+import com.cinchrt.shared.model.HardwareBackend\n+import com.cinchrt.shared.tools.AgentTool\n+import com.cinchrt.shared.tools.ToolExecutionResult\n+import com.cinchrt.shared.tools.ToolRegistry\n+import kotlinx.coroutines.ExperimentalCoroutinesApi\n+import kotlinx.coroutines.delay\n+import kotlinx.coroutines.flow.filterNot\n+import kotlinx.coroutines.test.advanceUntilIdle\n+import kotlinx.coroutines.test.runTest\n+import kotlinx.serialization.json.JsonObject\n+import kotlinx.serialization.json.buildJsonObject\n+import kotlinx.serialization.json.put\n+import kotlin.test.Test\n+import kotlin.test.assertEquals\n+import kotlin.test.assertNotNull\n+import kotlin.test.assertNull\n+import kotlin.test.assertTrue\n+\n+@OptIn(ExperimentalCoroutinesApi::class)\n+class TurnBudgetTest {\n+    private val request = EngineLoadRequest(\"fixture\", \"fake\", \"cache\", BackendPolicy.Strict(HardwareBackend.CPU))\n+    pr"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 46,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt\nnew file mode 100644\nindex 0000000..08f6ec0\n--- /dev/null\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/ContextManagerTest.kt\n@@ -0,0 +1,151 @@\n+package com.cinchrt.shared.agent.context\n+\n+import com.cinchrt.shared.agent.AgentLoopController\n+import com.cinchrt.shared.benchmark.AgentStrategy\n+import com.cinchrt.shared.benchmark.StopCode\n+import com.cinchrt.shared.benchmark.TokenProvenance\n+import com.cinchrt.shared.engine.ContextCapabilities\n+import com.cinchrt.shared.engine.EngineLoadRequest\n+import com.cinchrt.shared.engine.FakeInferenceConfig\n+import com.cinchrt.shared.engine.FakeInferenceEngine\n+import com.cinchrt.shared.engine.FakeStreamChunk\n+import com.cinchrt.shared.engine.GenerationConfig\n+import com.cinchrt.shared.engine.GenerationControl\n+import com.cinchrt.shared.engine.TokenStreamEvent\n+import com.cinchrt.shared.model.BackendPolicy\n+import com.cinchrt.shared.model.HardwareBackend\n+import com.cinchrt.shared.tools.AgentTool\n+import com.cinchrt.shared.tools.ToolExecutionResult\n+import com.cinchrt.shared.tools.ToolRegistry\n+import kotlinx.coroutines.flow.single\n+import kotlinx.coroutines.test.runTest\n+import kotlinx.serialization.json.JsonObject\n+import kotlinx.serialization.json.buildJsonObject\n+import kotlinx.serialization.json.put\n+import kotlin.test.Test\n+import kotlin.test.assertEquals\n+import kotlin.test.assertFalse\n+import kotlin.test.assertIs\n+import kotlin.test.assertNotNull\n+import kotlin.test.assertNull\n+import kotlin.test.assertTrue\n+\n+class ContextManagerTest {\n+    private val request = EngineLoadRequest(\"fixture\", \"fake\", \"cache\", BackendPolicy.Strict(HardwareBackend.CPU))\n+\n+    @Test\n+    fun onlyLoadedProfileCanAuthorizeADispatch() = runTest {\n+        val prompts = mutableListOf<String>()\n+        val engine = FakeInferenceEngine(FakeInfe"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 45,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt\nnew file mode 100644\nindex 0000000..808745c\n--- /dev/null\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceStoreTest.kt\n@@ -0,0 +1,105 @@\n+package com.cinchrt.shared.agent.context\n+\n+import com.cinchrt.shared.agent.ToolCallStatus\n+import com.cinchrt.shared.tools.ToolExecutionResult\n+import kotlin.test.Test\n+import kotlin.test.assertEquals\n+import kotlin.test.assertFailsWith\n+import kotlin.test.assertFalse\n+import kotlin.test.assertNull\n+import kotlin.test.assertTrue\n+\n+class TraceStoreTest {\n+    private fun output(text: String, metadata: Map<String, String> = emptyMap()) =\n+        ToolExecutionResult(\"read_file\", true, text, metadata = metadata)\n+\n+    @Test\n+    fun byteAndRecordLimitsPreserveAcceptedText() {\n+        val store = TraceStore(maxBytes = 8, maxRecords = 3)\n+        val first = store.append(\"a\", output(\"\ud83d\ude42\u00e9\ud83d\ude42\"))\n+        assertEquals(\"\ud83d\ude42\u00e9\", first.text)\n+        assertEquals(6L, first.stored.retainedBytes)\n+        assertEquals(ProducerCoverage.UNKNOWN, first.coverage)\n+        assertEquals(StoreCoverage.LIMITED_BY_STORE, first.stored.storeCoverage)\n+        assertFailsWith<IllegalArgumentException> { store.append(\"a\", output(\"x\")) }\n+        assertEquals(\"xy\", store.append(\"b\", output(\"xy\")).text)\n+        val third = store.append(\"c\", output(\"z\", mapOf(\"truncated\" to \"false\")))\n+        assertEquals(ProducerCoverage.COMPLETE, third.coverage)\n+        assertEquals(StoreCoverage.LIMITED_BY_STORE, third.stored.storeCoverage)\n+        val refused = store.append(\"d\", output(\"extra\"), ToolCallStatus.REJECTED)\n+        assertEquals(ToolCallStatus.REJECTED, refused.status)\n+        assertNull(refused.id)\n+        assertEquals(\"\", refused.text)\n+        assertEquals(first, store.describe(\"T1\"))\n+        assertEquals(\"a\", TraceStore(2).append(\"x\", output(\"a\ud83d\ude42\")).text)"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 47,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt\nnew file mode 100644\nindex 0000000..64b96e5\n--- /dev/null\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/agent/context/TraceToolsTest.kt\n@@ -0,0 +1,151 @@\n+package com.cinchrt.shared.agent.context\n+\n+import com.cinchrt.shared.agent.AgentLoopController\n+import com.cinchrt.shared.agent.AgentTurnCallbacks\n+import com.cinchrt.shared.agent.HitlApprovalMode\n+import com.cinchrt.shared.agent.ToolCallTrace\n+import com.cinchrt.shared.agent.ToolRiskTier\n+import com.cinchrt.shared.benchmark.AgentStrategy\n+import com.cinchrt.shared.engine.EngineLoadRequest\n+import com.cinchrt.shared.engine.FakeInferenceConfig\n+import com.cinchrt.shared.engine.FakeInferenceEngine\n+import com.cinchrt.shared.engine.FakeStreamChunk\n+import com.cinchrt.shared.model.BackendPolicy\n+import com.cinchrt.shared.model.HardwareBackend\n+import com.cinchrt.shared.tools.AgentTool\n+import com.cinchrt.shared.tools.ToolExecutionResult\n+import com.cinchrt.shared.tools.ToolRegistry\n+import kotlinx.coroutines.test.runTest\n+import kotlinx.serialization.json.Json\n+import kotlinx.serialization.json.JsonObject\n+import kotlinx.serialization.json.buildJsonObject\n+import kotlinx.serialization.json.put\n+import kotlin.test.Test\n+import kotlin.test.assertEquals\n+import kotlin.test.assertFalse\n+import kotlin.test.assertNotNull\n+import kotlin.test.assertNull\n+import kotlin.test.assertTrue\n+\n+class TraceToolsTest {\n+    private fun args(cursor: String? = null, query: String? = null, limit: Int = 1, id: String = \"T1\") =\n+        buildJsonObject {\n+            put(\"id\", id)\n+            cursor?.let { put(\"cursor\", it) }\n+            query?.let { put(\"query\", it) }\n+            put(\"limit\", limit)\n+        }\n+\n+    @Test\n+    fun pagesReassembleAndRejectUnboundCursors() = runTest {\n+        val text = \"one\\r\\n\" + \"\ud83d\ude42\".repeat(500) + \"\\r\\n[.*]\\rplain\\n.*\"\n+"
+    },
+    {
+      "file": "shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt",
+      "removedAssertions": 0,
+      "addedAssertions": 25,
+      "diffPreview": "diff --git a/shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt b/shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt\nnew file mode 100644\nindex 0000000..3e64d0e\n--- /dev/null\n+++ b/shared/src/commonTest/kotlin/com/cinchrt/shared/benchmark/EvaluationContractsTest.kt\n@@ -0,0 +1,105 @@\n+package com.cinchrt.shared.benchmark\n+\n+import com.cinchrt.shared.agent.HitlApprovalMode\n+import com.cinchrt.shared.agent.context.CapturedStream\n+import com.cinchrt.shared.agent.context.ExecutionResult\n+import com.cinchrt.shared.agent.context.ExecutionStatus\n+import com.cinchrt.shared.agent.context.ProducerCoverage\n+import com.cinchrt.shared.agent.context.StreamMode\n+import com.cinchrt.shared.agent.context.WorkspaceEffect\n+import kotlinx.serialization.encodeToString\n+import kotlin.test.Test\n+import kotlin.test.assertEquals\n+import kotlin.test.assertFailsWith\n+import kotlin.test.assertTrue\n+\n+internal object FakeExecutionAdapter {\n+    private fun complete(text: String): CapturedStream {\n+        val bytes = text.encodeToByteArray().size.toLong()\n+        return CapturedStream(text, bytes, bytes, false, ProducerCoverage.COMPLETE)\n+    }\n+\n+    private val empty = complete(\"\")\n+    val success = ExecutionResult(\n+        callId = \"a\", status = ExecutionStatus.EXITED, exitCode = 0,\n+        streamMode = StreamMode.SEPARATE, stdout = complete(\"ok\"), stderr = empty,\n+        workspaceEffect = WorkspaceEffect.ISOLATED\n+    )\n+    val nonzero = success.copy(callId = \"b\", exitCode = 2, stdout = empty, stderr = complete(\"error\"))\n+    val timeout = success.copy(\n+        callId = \"c\", status = ExecutionStatus.TIMED_OUT, exitCode = null,\n+        stdout = CapturedStream(\"part\", 4, null, true, ProducerCoverage.LIMITED_BY_PRODUCER)\n+    )\n+    val cancelled = ExecutionResult(\n+        callId = \"d\", status = ExecutionStatus.CANCELLED, exitCode = null,\n+        streamMode = StreamMode.NONE, workspaceEffect = WorkspaceEffect.UNKNOWN_M"
+    }
+  ]
+}

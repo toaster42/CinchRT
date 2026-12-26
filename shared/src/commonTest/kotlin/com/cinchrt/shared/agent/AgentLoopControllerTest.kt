@@ -1,6 +1,8 @@
 package com.cinchrt.shared.agent
 
 import com.cinchrt.shared.engine.EngineLoadRequest
+import com.cinchrt.shared.benchmark.AgentStrategy
+import com.cinchrt.shared.benchmark.TurnLimits
 import com.cinchrt.shared.engine.FakeInferenceConfig
 import com.cinchrt.shared.engine.FakeInferenceEngine
 import com.cinchrt.shared.engine.FakeStreamChunk
@@ -109,6 +111,46 @@ class AgentLoopControllerTest {
                 )
             ).isSuccess
         )
+    }
+
+    @Test
+    fun boundedPatchConsumesOneActionAndRejectsChangedPreviewBytes() = runTest {
+        for (outcome in listOf("approve", "stale", "reject", "trust")) {
+            val fs = InMemoryWorkspaceFileSystem(mapOf("a.txt" to "old\n"))
+            var step = 0
+            val engine = FakeInferenceEngine(FakeInferenceConfig(chunkMatcher = {
+                if (step++ == 0) listOf(FakeStreamChunk.ToolCall("apply_patch", buildJsonObject {
+                    put("path", "a.txt")
+                    put("patch", "@@ -1 +1 @@\n-old\n+new\n")
+                    put("dryRun", outcome == "trust")
+                })) else listOf(FakeStreamChunk.Answer("done"))
+            }))
+            loadEngine(engine)
+            val loop = AgentLoopController(engine, CoreCodingTools.createRegistry(fs, NoOpCommandExecutor()),
+                strategy = AgentStrategy.Bounded, limits = TurnLimits(maxExternalActions = 1))
+            val mode = if (outcome == "trust") HitlApprovalMode.SESSION_TRUST else HitlApprovalMode.AUTO_READ_GATE_MUTATING
+            val result = loop.runTurn("patch", hitlModeProvider = { mode }, callbacks = object : AgentTurnCallbacks {
+                override fun onToolCallsUpdated(toolCalls: List<ToolCallTrace>, pendingApprovalCallId: String?) {
+                    val id = pendingApprovalCallId ?: return
+                    assertEquals(0, fs.writeCount)
+                    assertEquals("old\n", fs.readText("a.txt"))
+                    if (outcome == "stale") fs.files["a.txt"] = "old\nother\n".encodeToByteArray()
+                    assertTrue(if (outcome == "reject") loop.rejectToolCall(id) else loop.approveToolCall(id))
+                }
+            })
+            assertEquals(2, result.usage.generations)
+            assertEquals(1, result.usage.externalActions)
+            assertEquals(if (outcome == "reject") 1 else 0, result.usage.rejections)
+            val expected = when (outcome) {
+                "reject" -> "old\n"
+                "stale" -> "old\nother\n"
+                else -> "new\n"
+            }
+            assertEquals(expected, fs.readText("a.txt"))
+            assertEquals(if (expected == "new\n") 1 else 0, fs.writeCount)
+            if (outcome == "stale") assertEquals("PATCH_CONFLICT", result.toolCalls.single().errorCode)
+            engine.unload()
+        }
     }
 
     @Test

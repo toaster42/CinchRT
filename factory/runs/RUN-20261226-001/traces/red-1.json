@@ -1,0 +1,53 @@
+{
+  "command": ":shared:jvmTest --rerun --tests \"*ScriptedHarnessTest\" --tests \"*TraceStoreTest\" --tests \"*EvaluationContractsTest\" --tests \"*BoundedCaptureTest\" \"-Pkotlin.compiler.execution.strategy=in-process\" --max-workers=1 --no-daemon --offline",
+  "mutations": [
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/ExecutionResult.kt",
+      "encodeDefaults = true",
+      "encodeDefaults = false"
+    ],
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/benchmark/EvaluationRecord.kt",
+      "encodeDefaults = true",
+      "encodeDefaults = false"
+    ],
+    [
+      "shared/src/commonTest/kotlin/com/cinchrt/shared/agent/ScriptedHarnessTest.kt",
+      "checkedRevision == revision &&",
+      ""
+    ],
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+      "val text = if (end == bytes.size) safe else bytes.decodeToString(endIndex = end)",
+      "val text = result.output"
+    ],
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+      "records.clear()",
+      "// mutation: retain records"
+    ],
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+      "stream.coverage))",
+      "ProducerCoverage.COMPLETE))"
+    ],
+    [
+      "shared/src/commonMain/kotlin/com/cinchrt/shared/agent/context/TraceStore.kt",
+      "\"T${records.size + 1}\"",
+      "\"X${records.size + 1}\""
+    ]
+  ],
+  "failures": {
+    "chatSnapshotsStrategyOnlyForLocalAgentTurns": "org.junit.ComparisonFailure: expected:<[T]1> but was:<[X]1>",
+    "boundedBuildRetainsEvidenceAcrossPreviewAndClosesOnReturn": "java.lang.AssertionError: expected:<[T1, T2, T3]> but was:<[X1, X2, X3]>",
+    "replacingWorkspaceWhileWaitingCancelsAndDropsEarlierEvidence": "java.lang.AssertionError: actual value is null",
+    "byteAndRecordLimitsPreserveAcceptedText": "org.junit.ComparisonFailure: expected:<\ud83d\ude42\u00e9[]> but was:<\ud83d\ude42\u00e9[\ud83d\ude42]>",
+    "sanitizesBeforeRetentionAndKeepsOnlyValidatedMetadata": "java.lang.AssertionError: Expected value to be false.",
+    "revisionsAndCloseAreLocalToTheTurn": "java.lang.AssertionError: Expected value to be true.",
+    "streamClippingRemainsIndependentOfStoreAndPreview": "java.lang.AssertionError: expected:<LIMITED_BY_PRODUCER> but was:<COMPLETE>",
+    "onlyExactEditWithFreshSuccessfulVerificationPasses": "java.lang.AssertionError: Expected value to be false.",
+    "legacyBatchMeasuresThreeLargeObservationsAndRejectsFalseSuccess": "java.lang.AssertionError: Expected value to be false.",
+    "evaluationRows": "java.lang.AssertionError: Expected value to be true.",
+    "executionFixtures": "org.junit.ComparisonFailure: expected:<{\"[schemaVersion\":1,\"callId\":\"e\",\"status\":\"EXITED\",\"exitCode\":null,\"streamMode\":\"COMBINED\",\"stdout\":null,\"stderr\":null,\"combined\":{\"text\":\"serial\",\"capturedBytes\":6,\"totalBytes\":null,\"truncated\":null,\""
+  }
+}

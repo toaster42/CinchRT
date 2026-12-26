@@ -134,6 +134,24 @@ class LiteRtLmBackendEngineFactoryTest {
     }
 
     @Test
+    fun publishesRequestedWindowWithoutClaimingNativeEnforcement() = runTest {
+        val engine = LiteRtLmInferenceEngine(
+            LiteRtLmBackendEngineFactory(FakeLiteRtLmClient { StubSessionAdapter() }, StubMemoryMonitor())
+        )
+        assertNull(engine.contextCapabilities)
+        engine.load(sampleRequest(policy = BackendPolicy.Strict(HardwareBackend.CPU), maxTokens = 4096)).getOrThrow()
+        val profile = checkNotNull(engine.contextCapabilities)
+        assertEquals(4096, profile.contextWindowRequested)
+        assertEquals("CPU", profile.inferenceBackendId)
+        assertNull(profile.contextWindowVerified)
+        assertNull(profile.contextWindowSimulated)
+        assertNull(profile.countTokens)
+        assertEquals(com.cinchrt.shared.engine.GenerationControl.UNVERIFIED, profile.generationControl)
+        engine.unload()
+        assertNull(engine.contextCapabilities)
+    }
+
+    @Test
     fun `records FallbackAttempt chain when GPU and NPU fail before CPU succeeds`() = runTest {
         val cpuSession = StubSessionAdapter()
         val client = FakeLiteRtLmClient { spec ->
