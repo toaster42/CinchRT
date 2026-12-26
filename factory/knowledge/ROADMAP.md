@@ -12,7 +12,7 @@ Bootstrapped 2026-12-24 from the [README roadmap](../../README.md#roadmap) and s
 
 ## Minor Patches (In Flight / Out-of-Roadmap)
 
-None recorded at intake.
+[SPEC-013](../specs/SPEC-013-small-context-agent-harness.md) (draft) covers small-context local agent evaluation, capture, retrieval and budgets for the next patch.
 
 ## Now
 
