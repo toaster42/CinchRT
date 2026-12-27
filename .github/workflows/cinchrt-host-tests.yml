@@ -32,6 +32,7 @@ jobs:
           "$JAVA_HOME/bin/javac" -version | grep -E '^javac 17([.]|$)'
           python3 -I -B - <<'PY'
           import hashlib
+          import json
           import subprocess
           import time
           import xml.etree.ElementTree as ET
@@ -49,6 +50,7 @@ jobs:
 
           def verify(task, reports, start, end):
               identities = []
+              skipped_ids = []
               total = skipped = 0
               for xml, modified in reports:
                   root = ET.fromstring(xml)
@@ -61,7 +63,10 @@ jobs:
                   require(len(cases) == int(root.attrib["tests"]), task + " inconsistent test count")
                   require(all(c.get("classname") and c.get("name") for c in cases),
                           task + " unidentified testcase")
-                  nskip = sum(c.find("skipped") is not None for c in cases)
+                  omitted = [(c.attrib["classname"], c.attrib["name"]) for c in cases
+                             if c.find("skipped") is not None]
+                  skipped_ids.extend(omitted)
+                  nskip = len(omitted)
                   require(nskip == int(root.attrib["skipped"]), task + " inconsistent skips")
                   for node in ("error", "failure"):
                       require(int(root.attrib[node + "s"]) == 0 and root.find(".//" + node) is None,
@@ -72,6 +77,11 @@ jobs:
               fingerprint = hashlib.sha256(repr(sorted(identities)).encode()).hexdigest()
               print(f"{task} identities={fingerprint}")
               print(f"{task} discovered={total} skipped={skipped} executed={total - skipped}")
+              # Include identities only. Skip messages can contain local paths and test data.
+              for identity in sorted(skipped_ids)[:20]:
+                  print(f"{task} skipped_test={json.dumps(identity, ensure_ascii=True)[:512]}")
+              if skipped > 20:
+                  print(f"{task} additional_skips={skipped - 20}")
               require(total > skipped, task + " no tests executed")
 
           lint = Path("androidApp/build/reports/lint-results-debug.xml")
