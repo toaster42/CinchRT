@@ -37,6 +37,7 @@ jobs:
           import time
           import xml.etree.ElementTree as ET
           from datetime import datetime
+          from html.parser import HTMLParser
           from pathlib import Path
 
           suites = {
@@ -92,13 +93,50 @@ jobs:
                   issue.get("severity") in {"Warning", "Information", "Ignore"}
                   for issue in root.findall("issue")), "Invalid or failing lint report")
 
+          class ProfileRows(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.rows = []
+                  self.cell = None
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == "tr":
+                      self.row = []
+                  elif tag == "td":
+                      self.cell = []
+
+              def handle_data(self, data):
+                  if self.cell is not None:
+                      self.cell.append(data)
+
+              def handle_endtag(self, tag):
+                  if tag == "td":
+                      self.row.append("".join(self.cell).strip())
+                      self.cell = None
+                  elif tag == "tr" and len(self.row) >= 2:
+                      self.rows.append(self.row)
+
+          def report_timings():
+              # Gradle's cumulative dependency resolution can overlap task time.
+              # Keep its formatted durations and individual lint tasks separate.
+              profiles = list(Path("build/reports/profile").glob("profile-*.html"))
+              if len(profiles) != 1:
+                  print("Gradle phase timings unavailable")
+                  return
+              parser = ProfileRows()
+              parser.feed(profiles[0].read_text(encoding="utf-8"))
+              for label, duration, *result in parser.rows:
+                  if label in {"All dependencies", "Total Build Time", *suites} or (
+                          result and label.startswith(":androidApp:") and "lint" in label.lower()):
+                      print("Gradle timing " + json.dumps([label, duration], ensure_ascii=True)[:256])
+
           def run():
               require(not lint.exists() and not lint.is_symlink(), "Preexisting lint report")
               for task, directory in suites.items():
                   require(not directory.exists() and not directory.is_symlink(), task + " preexisting results")
               start = time.time_ns() // 1_000_000
               subprocess.run(["./gradlew", *suites, ":androidApp:lintDebug", "--rerun-tasks",
-                              "--no-build-cache", "--no-daemon", "--max-workers=1",
+                              "--profile", "--no-build-cache", "--no-daemon", "--max-workers=1",
                               "-Pkotlin.compiler.execution.strategy=in-process", "--console=plain"], check=True)
               end = time.time_ns() // 1_000_000
               for task, directory in suites.items():
@@ -112,6 +150,7 @@ jobs:
               require(lint.is_file() and lint.resolve() == Path.cwd() / lint and
                       start <= lint.stat().st_mtime_ns // 1_000_000 <= end, "Missing or stale lint report")
               verify_lint(lint.read_bytes())
+              report_timings()
 
           if __name__ == "__main__":
               run()
