@@ -1,0 +1,108 @@
+name: CinchRT host tests
+'on':
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cinchrt-host-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run shared JVM and Android debug unit tests and lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$(git rev-parse --verify HEAD)"
+          printf 'Checked out %s, expected %s\n' "$revision" "${GITHUB_SHA:?Missing event SHA}"
+          test "$revision" = "$GITHUB_SHA"
+          export JAVA_HOME="${JAVA_HOME_17_X64:?JDK 17 required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -x ./gradlew
+          "$JAVA_HOME/bin/javac" -version | grep -E '^javac 17([.]|$)'
+          python3 -I -B - <<'PY'
+          import hashlib
+          import subprocess
+          import time
+          import xml.etree.ElementTree as ET
+          from datetime import datetime
+          from pathlib import Path
+
+          suites = {
+              ":shared:jvmTest": Path("shared/build/test-results/jvmTest"),
+              ":androidApp:testDebugUnitTest": Path("androidApp/build/test-results/testDebugUnitTest"),
+          }
+
+          def require(condition, reason):
+              if not condition:
+                  raise SystemExit(reason)
+
+          def verify(task, reports, start, end):
+              identities = []
+              total = skipped = 0
+              for xml, modified in reports:
+                  root = ET.fromstring(xml)
+                  require(root.tag == "testsuite" and root.get("name"), task + " invalid XML root")
+                  stamp = datetime.fromisoformat(root.attrib["timestamp"].replace("Z", "+00:00"))
+                  require(stamp.tzinfo is not None and
+                          start <= int(stamp.timestamp() * 1000) <= end and start <= modified <= end,
+                          task + " stale or future report")
+                  cases = root.findall("testcase")
+                  require(len(cases) == int(root.attrib["tests"]), task + " inconsistent test count")
+                  require(all(c.get("classname") and c.get("name") for c in cases),
+                          task + " unidentified testcase")
+                  nskip = sum(c.find("skipped") is not None for c in cases)
+                  require(nskip == int(root.attrib["skipped"]), task + " inconsistent skips")
+                  for node in ("error", "failure"):
+                      require(int(root.attrib[node + "s"]) == 0 and root.find(".//" + node) is None,
+                              task + " reported " + node)
+                  identities.extend((c.attrib["classname"], c.attrib["name"]) for c in cases)
+                  total += len(cases)
+                  skipped += nskip
+              fingerprint = hashlib.sha256(repr(sorted(identities)).encode()).hexdigest()
+              print(f"{task} identities={fingerprint}")
+              print(f"{task} discovered={total} skipped={skipped} executed={total - skipped}")
+              require(total > skipped, task + " no tests executed")
+
+          lint = Path("androidApp/build/reports/lint-results-debug.xml")
+
+          def verify_lint(xml):
+              root = ET.fromstring(xml)
+              require(root.tag == "issues" and all(
+                  issue.get("severity") in {"Warning", "Information", "Ignore"}
+                  for issue in root.findall("issue")), "Invalid or failing lint report")
+
+          def run():
+              require(not lint.exists() and not lint.is_symlink(), "Preexisting lint report")
+              for task, directory in suites.items():
+                  require(not directory.exists() and not directory.is_symlink(), task + " preexisting results")
+              start = time.time_ns() // 1_000_000
+              subprocess.run(["./gradlew", *suites, ":androidApp:lintDebug", "--rerun-tasks",
+                              "--no-build-cache", "--no-daemon", "--max-workers=1",
+                              "-Pkotlin.compiler.execution.strategy=in-process", "--console=plain"], check=True)
+              end = time.time_ns() // 1_000_000
+              for task, directory in suites.items():
+                  require(directory.resolve() == Path.cwd() / directory, task + " redirected directory")
+                  def reports():
+                      for path in directory.glob("TEST-*.xml"):
+                          require(path.is_file() and not path.is_symlink(), task + " invalid report")
+                          yield path.read_bytes(), path.stat().st_mtime_ns // 1_000_000
+                  verify(task, reports(), start, end)
+
+              require(lint.is_file() and lint.resolve() == Path.cwd() / lint and
+                      start <= lint.stat().st_mtime_ns // 1_000_000 <= end, "Missing or stale lint report")
+              verify_lint(lint.read_bytes())
+
+          if __name__ == "__main__":
+              run()
+          PY
