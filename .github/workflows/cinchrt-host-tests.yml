@@ -166,21 +166,41 @@ jobs:
                   elif tag == "tr" and len(self.row) >= 2:
                       self.rows.append(self.row)
 
-          def report_timings():
+          profile_dir = Path("build/reports/profile")
+
+          def check_execution(rows):
+              # Gradle 9.3.1 leaves the Result cell blank for executed tasks.
+              for task in (*suites, ":androidApp:lintReportDebug", ":androidApp:lintDebug"):
+                  matches = [row for row in rows if row[0] == task]
+                  require(len(matches) == 1 and len(matches[0]) == 3 and
+                          matches[0][1] and matches[0][2] == "",
+                          task + " missing, duplicated or not executed in Gradle profile")
+                  print(task + " execution confirmed")
+
+          def report_timings(window=None):
               # Gradle's cumulative dependency resolution can overlap task time.
               # Keep its formatted durations and individual lint tasks separate.
-              profiles = list(Path("build/reports/profile").glob("profile-*.html"))
+              profiles = list(profile_dir.glob("profile-*.html"))
               if len(profiles) != 1 or profiles[0].resolve() != Path.cwd() / profiles[0]:
+                  require(window is None, "Missing, redirected or ambiguous Gradle profile")
                   print("Gradle phase timings unavailable")
                   return
+              if window is not None:
+                  start, end = window
+                  require(profiles[0].is_file() and start <= profiles[0].stat().st_mtime_ns // 1_000_000 <= end,
+                          "Invalid or stale Gradle profile")
               parser = ProfileRows()
               parser.feed(profiles[0].read_text(encoding="utf-8"))
+              parser.close()
+              if window is not None:
+                  check_execution(parser.rows)
               for label, duration, *result in parser.rows:
                   if label in {"All dependencies", "Total Build Time", *suites} or (
                           result and label.startswith(":androidApp:") and "lint" in label.lower()):
                       print("Gradle timing " + json.dumps([label, duration], ensure_ascii=True)[:256])
 
           def run():
+              require(not profile_dir.exists() and not profile_dir.is_symlink(), "Preexisting Gradle profile directory")
               require(not lint.exists() and not lint.is_symlink(), "Preexisting lint report")
               for task, directory in suites.items():
                   summary = summary_path(directory)
@@ -216,7 +236,7 @@ jobs:
                       start <= lint.stat().st_mtime_ns // 1_000_000 <= end, "Missing or stale lint report")
               report_platforms("After Gradle")
               verify_lint(lint.read_bytes())
-              report_timings()
+              report_timings((start, end))
 
           if __name__ == "__main__":
               run()
