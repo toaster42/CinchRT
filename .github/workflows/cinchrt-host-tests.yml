@@ -82,6 +82,10 @@ jobs:
                           task + " unidentified testcase")
                   omitted = [(c.attrib["classname"], c.attrib["name"]) for c in cases
                              if c.find("skipped") is not None]
+                  # Only a single direct marker on a testcase can account for a skip.
+                  require(len(root.findall(".//testcase")) == len(cases) and
+                          len(root.findall(".//skipped")) == len(omitted),
+                          task + " nested testcase or misplaced/duplicate skip")
                   skipped_ids.extend(omitted)
                   nskip = len(omitted)
                   require(nskip == int(root.attrib["skipped"]), task + " inconsistent skips")
