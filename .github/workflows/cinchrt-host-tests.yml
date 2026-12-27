@@ -33,6 +33,7 @@ jobs:
           python3 -I -B - <<'PY'
           import hashlib
           import json
+          import os
           import re
           import subprocess
           import time
@@ -104,10 +105,23 @@ jobs:
 
           lint = Path("androidApp/build/reports/lint-results-debug.xml")
 
+          def report_platforms(phase):
+              # Report only numeric platform identifiers, never runner paths.
+              home = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+              platforms = []
+              if home:
+                  platforms = sorted(p.name for p in (Path(home) / "platforms").glob("android-*")
+                                     if re.fullmatch(r"android-[0-9]{1,3}(?:\.[0-9]{1,3})?", p.name)
+                                     and (p / "android.jar").is_file())
+              print(phase + " Android platforms=" + json.dumps(platforms[:50]), flush=True)
+
           def verify_lint(xml):
               root = ET.fromstring(xml)
               require(root.tag == "issues" and root.get("format") == "6" and
                       root.get("by", "").startswith("lint "), "Unrecognized lint report")
+              version = root.get("by")
+              if re.fullmatch(r"lint [0-9]+(?:\.[0-9]+){1,3}", version):
+                  print("Android lint producer=" + version)
               findings = []
               for issue in root:
                   require(issue.tag == "issue" and issue.get("id", "").strip() and
@@ -168,6 +182,7 @@ jobs:
                   summary = summary_path(directory)
                   require(not summary.exists() and not summary.is_symlink(), task + " preexisting summary")
                   require(not directory.exists() and not directory.is_symlink(), task + " preexisting results")
+              report_platforms("Before Gradle")
               start = time.time_ns() // 1_000_000
               subprocess.run(["./gradlew", *suites, ":androidApp:lintDebug", "--rerun-tasks",
                               "--profile", "--no-build-cache", "--no-daemon", "--max-workers=1",
@@ -184,6 +199,7 @@ jobs:
 
               require(lint.is_file() and lint.resolve() == Path.cwd() / lint and
                       start <= lint.stat().st_mtime_ns // 1_000_000 <= end, "Missing or stale lint report")
+              report_platforms("After Gradle")
               verify_lint(lint.read_bytes())
               report_timings()
 
