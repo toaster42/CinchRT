@@ -105,9 +105,17 @@ jobs:
 
           def verify_lint(xml):
               root = ET.fromstring(xml)
-              require(root.tag == "issues" and all(
-                  issue.get("severity") in {"Warning", "Information", "Ignore"}
-                  for issue in root.findall("issue")), "Invalid or failing lint report")
+              require(root.tag == "issues" and root.get("format") == "6" and
+                      root.get("by", "").startswith("lint "), "Unrecognized lint report")
+              findings = []
+              for issue in root:
+                  require(issue.tag == "issue" and issue.get("id", "").strip() and
+                          issue.get("severity") in {"Warning", "Information", "Ignore"},
+                          "Invalid or failing lint issue")
+                  findings.append((issue.attrib["id"], issue.attrib["severity"]))
+              # Compare rule frequencies without exposing paths, snippets or messages.
+              digest = hashlib.sha256(repr(sorted(findings)).encode()).hexdigest()
+              print(f":androidApp:lintDebug findings={len(findings)} rule_severity_digest={digest}")
 
           class ProfileRows(HTMLParser):
               def __init__(self):
