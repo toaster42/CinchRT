@@ -33,6 +33,7 @@ jobs:
           python3 -I -B - <<'PY'
           import hashlib
           import json
+          import re
           import subprocess
           import time
           import xml.etree.ElementTree as ET
@@ -48,6 +49,19 @@ jobs:
           def require(condition, reason):
               if not condition:
                   raise SystemExit(reason)
+
+          def summary_path(directory):
+              return directory.parents[1] / "reports/tests" / directory.name / "index.html"
+
+          def check_summary(task, path, counts, start, end):
+              # A missing class XML can leave a nonempty, internally consistent subset.
+              require(path.is_file() and path.resolve() == Path.cwd() / path and
+                      start <= path.stat().st_mtime_ns // 1_000_000 <= end,
+                      task + " missing or stale Gradle summary")
+              html = path.read_text(encoding="utf-8")
+              for label, expected in zip(("tests", "skipped", "failures"), counts):
+                  values = re.findall(r'<div class="counter">([0-9]+)</div>\s*<p>' + label + r'</p>', html)
+                  require(values == [str(expected)], task + " XML disagrees with Gradle summary for " + label)
 
           def verify(task, reports, start, end):
               identities = []
@@ -84,6 +98,8 @@ jobs:
               if skipped > 20:
                   print(f"{task} additional_skips={skipped - 20}")
               require(total > skipped, task + " no tests executed")
+
+              return total, skipped, 0
 
           lint = Path("androidApp/build/reports/lint-results-debug.xml")
 
@@ -133,6 +149,8 @@ jobs:
           def run():
               require(not lint.exists() and not lint.is_symlink(), "Preexisting lint report")
               for task, directory in suites.items():
+                  summary = summary_path(directory)
+                  require(not summary.exists() and not summary.is_symlink(), task + " preexisting summary")
                   require(not directory.exists() and not directory.is_symlink(), task + " preexisting results")
               start = time.time_ns() // 1_000_000
               subprocess.run(["./gradlew", *suites, ":androidApp:lintDebug", "--rerun-tasks",
@@ -145,7 +163,8 @@ jobs:
                       for path in directory.glob("TEST-*.xml"):
                           require(path.is_file() and not path.is_symlink(), task + " invalid report")
                           yield path.read_bytes(), path.stat().st_mtime_ns // 1_000_000
-                  verify(task, reports(), start, end)
+                  counts = verify(task, reports(), start, end)
+                  check_summary(task, summary_path(directory), counts, start, end)
 
               require(lint.is_file() and lint.resolve() == Path.cwd() / lint and
                       start <= lint.stat().st_mtime_ns // 1_000_000 <= end, "Missing or stale lint report")
