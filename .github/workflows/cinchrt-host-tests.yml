@@ -166,7 +166,7 @@ jobs:
               # Gradle's cumulative dependency resolution can overlap task time.
               # Keep its formatted durations and individual lint tasks separate.
               profiles = list(Path("build/reports/profile").glob("profile-*.html"))
-              if len(profiles) != 1:
+              if len(profiles) != 1 or profiles[0].resolve() != Path.cwd() / profiles[0]:
                   print("Gradle phase timings unavailable")
                   return
               parser = ProfileRows()
@@ -184,9 +184,20 @@ jobs:
                   require(not directory.exists() and not directory.is_symlink(), task + " preexisting results")
               report_platforms("Before Gradle")
               start = time.time_ns() // 1_000_000
-              subprocess.run(["./gradlew", *suites, ":androidApp:lintDebug", "--rerun-tasks",
-                              "--profile", "--no-build-cache", "--no-daemon", "--max-workers=1",
-                              "-Pkotlin.compiler.execution.strategy=in-process", "--console=plain"], check=True)
+              started = time.monotonic()
+              try:
+                  subprocess.run(["./gradlew", *suites, ":androidApp:lintDebug", "--rerun-tasks",
+                                  "--profile", "--no-build-cache", "--no-daemon", "--max-workers=1",
+                                  "-Pkotlin.compiler.execution.strategy=in-process", "--console=plain"], check=True)
+              except subprocess.CalledProcessError as failure:
+                  elapsed = time.monotonic() - started
+                  print(f"Gradle failed exit={failure.returncode} elapsed={elapsed:.3f}s", flush=True)
+                  # A failed run may still have a partial profile. Never accept it as test evidence.
+                  try:
+                      report_timings()
+                  except (OSError, ValueError) as error:
+                      print("Partial profile unavailable: " + type(error).__name__)
+                  raise
               end = time.time_ns() // 1_000_000
               for task, directory in suites.items():
                   require(directory.resolve() == Path.cwd() / directory, task + " redirected directory")
