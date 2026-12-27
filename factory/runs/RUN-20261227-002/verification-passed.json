@@ -1,0 +1,85 @@
+{
+  "runId": "RUN-20261227-002",
+  "specPath": "factory/specs/SPEC-015-adaptive-editor-selection.md",
+  "specSha256": "57bab7fcd73530f0a9173b337f9b5b30c88877d960906e4f9a7f141a27d39f8b",
+  "verifiedAtUtc": "2026-12-27T22:17:58.523502+00:00",
+  "revision": "9bc60a57cea49ed41512f398c5a58272776a57baeeaf66a22028e6fdf561c80c",
+  "reviewerApproved": true,
+  "qaApproved": true,
+  "testCounts": {
+    "shared": {
+      "tests": 217,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    "jvm-services": {
+      "tests": 114,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    "composeApp": {
+      "tests": 15,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0
+    },
+    "desktopApp": {
+      "tests": 83,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0
+    },
+    "androidApp": {
+      "tests": 289,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0
+    }
+  },
+  "commands": [
+    {
+      "name": "Serialized offline verification",
+      "command": "gradle.bat :shared:jvmTestClasses :jvm-services:testClasses :composeApp:desktopTestClasses :desktopApp:testClasses :androidApp:compileDebugUnitTestKotlin :shared:jvmTest --rerun :jvm-services:test --rerun :composeApp:desktopTest --rerun :desktopApp:test --rerun :androidApp:testDebugUnitTest --rerun :androidApp:lintDebug :androidApp:assembleDebug --continue --offline --no-daemon --max-workers=1 \"-Pkotlin.compiler.execution.strategy=in-process\" --console=plain",
+      "exitCode": 0
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "status": "pass",
+      "evidence": "resizeRetainsMidLineCaret checks both transitions, offset 7, dirty content and insertion."
+    },
+    {
+      "id": "AC-2",
+      "status": "pass",
+      "evidence": "resizeRetainsSelection and resizeRetainsReverseSelection verify direction and replacement. The isolation case checks undo and the resize fixture checks disk contents."
+    },
+    {
+      "id": "AC-3",
+      "status": "pass",
+      "evidence": "Both MiniIdeFlowUiTest recreation cases verify the expected layout, file pane presence or absence, unique field, content and selection. AdaptiveAppNavigationTest and empty editor tests passed. Independent native render review found no visual blockers."
+    },
+    {
+      "id": "AC-4",
+      "status": "pass",
+      "evidence": "resizeDoesNotReplayJumpOrTransferSelectionToReopenedFiles and mountedReloadDropsSelectionBeforeResize cover consumed jumps, reopened paths, workspace isolation and external replacement with and without a mounted editor."
+    },
+    {
+      "id": "AC-5",
+      "status": "pass",
+      "evidence": "Before the fix, caret and range collapsed to offset 4. Local regression record and mounted-reload-before.txt document failures. All seven focused cases passed in the full run."
+    }
+  ],
+  "testOracles": [
+    {
+      "file": "androidApp/src/test/kotlin/com/cinchrt/app/ui/workspace/WorkspaceViewModelEditorTest.kt",
+      "testName": "mountedReloadDropsSelectionBeforeResize",
+      "redStateObserved": true,
+      "passAfterFix": true,
+      "redStateEvidence": "mounted-reload-before.txt | gradle.bat :androidApp:testDebugUnitTest --tests \"*WorkspaceViewModelEditorTest.mounted*\" --tests \"*MiniIdeFlowUiTest.recreation*\" --offline --no-daemon --max-workers=1 \"-Pkotlin.compiler.execution.strategy=in-process\" --console=plain",
+      "negativeCase": "Retaining the previous range across an external reload incorrectly selected offsets 5 through 8 in unrelated text."
+    }
+  ]
+}
