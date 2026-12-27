@@ -37,6 +37,7 @@ jobs:
           import subprocess
           import time
           import xml.etree.ElementTree as ET
+          from collections import Counter
           from datetime import datetime
           from html.parser import HTMLParser
           from pathlib import Path
@@ -116,6 +117,13 @@ jobs:
               # Compare rule frequencies without exposing paths, snippets or messages.
               digest = hashlib.sha256(repr(sorted(findings)).encode()).hexdigest()
               print(f":androidApp:lintDebug findings={len(findings)} rule_severity_digest={digest}")
+              # A digest mismatch alone cannot identify platform-specific differences.
+              counts = Counter(findings)
+              for (rule, severity), count in sorted(counts.items())[:50]:
+                  safe_rule = json.dumps(rule[:96], ensure_ascii=True)
+                  print(f":androidApp:lintDebug rule={safe_rule} severity={severity} count={count}")
+              if len(counts) > 50:
+                  print(f":androidApp:lintDebug omitted_groups={len(counts) - 50}")
 
           class ProfileRows(HTMLParser):
               def __init__(self):
