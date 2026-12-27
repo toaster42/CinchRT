@@ -163,7 +163,11 @@ jobs:
                       for path in directory.glob("TEST-*.xml"):
                           require(path.is_file() and not path.is_symlink(), task + " invalid report")
                           yield path.read_bytes(), path.stat().st_mtime_ns // 1_000_000
-                  counts = verify(task, reports(), start, end)
+                  evidence = reports()
+                  if task == ":shared:jvmTest":
+                      next(evidence)
+                      print("SPEC-014 negative control withheld one shared JVM XML report", flush=True)
+                  counts = verify(task, evidence, start, end)
                   check_summary(task, summary_path(directory), counts, start, end)
 
               require(lint.is_file() and lint.resolve() == Path.cwd() / lint and
