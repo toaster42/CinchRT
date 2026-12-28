@@ -1,5 +1,6 @@
 package com.cinchrt.app.ui.workspace
 
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinchrt.app.workspace.CommandHistoryEntry
@@ -11,6 +12,7 @@ import com.cinchrt.app.workspace.WorkspaceFileSystemResolver
 import com.cinchrt.app.workspace.WorkspaceFolderBridge
 import com.cinchrt.app.workspace.WorkspacesRepository
 import com.cinchrt.shared.editor.EditorStateManager
+import com.cinchrt.shared.editor.EditorTabState
 import com.cinchrt.shared.editor.EditorWorkspaceState
 import com.cinchrt.shared.execution.CommandExecutionResult
 import com.cinchrt.shared.execution.CommandExecutor
@@ -40,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.security.GeneralSecurityException
 import java.security.ProviderException
 import java.time.Instant
@@ -665,6 +668,7 @@ class WorkspaceViewModel(
     }
 
     fun selectInspectorTab(tab: WorkspaceInspectorTab) {
+        if (tab != WorkspaceInspectorTab.EDITOR) selectionOwner = null
         localState.update { it.copy(selectedInspectorTab = tab) }
     }
 
@@ -851,6 +855,22 @@ class WorkspaceViewModel(
 
     fun updateEditorContent(content: String) {
         editorStateManager.updateActiveContent(content)
+    }
+
+    // Only the current immutable tab snapshot can restore a selection. A reopened
+    // path or replaced buffer has a different identity, even for identical text.
+    private var selectionOwner: WeakReference<EditorTabState>? = null
+    private var editorSelection = TextRange.Zero
+
+    internal fun selectionFor(tab: EditorTabState): TextRange? =
+        editorSelection.takeIf { selectionOwner?.get() === tab && editorStateManager.state.value.activeTab === tab }
+
+    internal fun rememberSelection(tab: EditorTabState, selection: TextRange) {
+        if (localState.value.selectedInspectorTab != WorkspaceInspectorTab.EDITOR ||
+            editorStateManager.state.value.activeTab !== tab
+        ) return
+        if (selectionOwner?.get() !== tab) selectionOwner = WeakReference(tab)
+        editorSelection = selection
     }
 
     fun updateEditorCursorLine(line: Int) {

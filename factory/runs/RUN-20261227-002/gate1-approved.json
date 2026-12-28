@@ -1,0 +1,10 @@
+{
+    "runId":  "RUN-20261227-002",
+    "specPath":  "factory/specs/SPEC-015-adaptive-editor-selection.md",
+    "specSha256":  "57bab7fcd73530f0a9173b337f9b5b30c88877d960906e4f9a7f141a27d39f8b",
+    "targetProject":  ".",
+    "approvedAtUtc":  "2026-12-27T15:50:37Z",
+    "approvalMode":  "standard",
+    "decisionBasis":  "human",
+    "approvedBy":  "user"
+}

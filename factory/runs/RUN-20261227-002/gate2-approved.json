@@ -1,0 +1,18 @@
+{
+  "runId": "RUN-20261227-002",
+  "approvedAtUtc": "2026-12-27T22:27:55.698074+00:00",
+  "approvedBy": "user",
+  "deliveryAction": "prepare_local_review_branch",
+  "branch": "factory/RUN-20261227-002",
+  "baseCommit": "ac285bafc78f1a721f240b58da18ea5d7d0ea4b1",
+  "verifiedRevision": "9bc60a57cea49ed41512f398c5a58272776a57baeeaf66a22028e6fdf561c80c",
+  "approvedPacketSha256": "99cd99acf158a256645d1c46705df201c8a28c25912399daa12b1cb39867a0f8",
+  "status": "approved_for_local_review",
+  "exclusions": [
+    "push",
+    "pull request",
+    "merge",
+    "release",
+    "device update"
+  ]
+}

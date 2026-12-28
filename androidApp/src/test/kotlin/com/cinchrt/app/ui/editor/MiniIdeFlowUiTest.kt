@@ -122,6 +122,49 @@ class MiniIdeFlowUiTest {
     }
 
     @Test
+    fun recreationRetainsCompactEditorSelection() = checkRecreation("workspace_compact_layout")
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w840dp-h900dp")
+    fun recreationRetainsExpandedEditorSelection() = checkRecreation("workspace_expanded_layout")
+
+    private fun checkRecreation(layout: String) {
+        val uri = "content://com.android.externalstorage.documents/tree/primary%3ASelection"
+        val root = InMemorySafNode("Selection", isDir = true)
+        val file = root.addChildFile("Main.kt", "abc\ndefghi")
+        safRootProvider.roots[uri] = root
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            composeRule.onNodeWithTag("nav_workspace").performClick()
+            lateinit var vm: WorkspaceViewModel
+            scenario.onActivity { activity ->
+                vm = androidx.lifecycle.ViewModelProvider(activity, container.viewModelFactory)[WorkspaceViewModel::class.java]
+                vm.openSafFolder(uri, "Selection")
+            }
+            composeRule.waitUntil(5_000L) {
+                composeRule.onAllNodesWithText("Main.kt").fetchSemanticsNodes().isNotEmpty()
+            }
+            scenario.onActivity { vm.openFileInEditor("Main.kt") }
+            composeRule.waitUntil(5_000L) {
+                composeRule.onAllNodesWithTag("editor_text_field").fetchSemanticsNodes().isNotEmpty()
+            }
+            val selection = TextRange(5, 8)
+            composeRule.onNodeWithTag("editor_text_field")
+                .performTextReplacement("abc\ndefghi!")
+            composeRule.onNodeWithTag("editor_text_field").performTextInputSelection(selection)
+            composeRule.waitForIdle()
+            scenario.recreate()
+            composeRule.onNodeWithTag(layout).assertExists()
+            val files = composeRule.onNodeWithTag("workspace_files_refresh_button")
+            if (layout == "workspace_expanded_layout") files.assertIsDisplayed() else files.assertDoesNotExist()
+            composeRule.onNodeWithTag("editor_dirty_dot_Main.kt").assertExists()
+            val field = composeRule.onNodeWithTag("editor_text_field")
+            field.assertTextContains("abc\ndefghi!")
+            assertEquals(selection, field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            assertEquals("abc\ndefghi", file.readText())
+        }
+    }
+
+    @Test
     fun compactMode_openFileSwitchesToEditorEditAndSaveUpdatesSafDisk() {
         val treeUri = "content://com.android.externalstorage.documents/tree/primary%3ACompactRepo"
         val rootDir = InMemorySafNode("CompactRepo", isDir = true)

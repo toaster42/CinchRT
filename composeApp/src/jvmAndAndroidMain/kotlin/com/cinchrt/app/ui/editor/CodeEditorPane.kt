@@ -110,6 +110,8 @@ fun CodeEditorPane(
     cursorJumpTabPath: String? = null,
     onConsumeCursorJump: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
+    initialSelection: TextRange? = null,
+    onSelectionChange: (EditorTabState, TextRange) -> Unit = { _, _ -> },
 ) {
     val activeTab = editorState.activeTab ?: editorState.tabs.firstOrNull()
     var showGoToLineDialog by rememberSaveable { mutableStateOf(false) }
@@ -195,6 +197,8 @@ fun CodeEditorPane(
                 activeTab = activeTab,
                 onContentChange = onContentChange,
                 onCursorLineChange = onCursorLineChange,
+                initialSelection = initialSelection,
+                onSelectionChange = onSelectionChange,
                 cursorJumpOffset = effectiveJumpOffset,
                 cursorJumpTick = effectiveJumpTick,
                 onJumpConsumed = { consumedTick ->
@@ -635,6 +639,8 @@ private fun EditorCodeSurface(
     onCursorLineChange: (Int) -> Unit,
     cursorJumpOffset: Int?,
     cursorJumpTick: Int,
+    initialSelection: TextRange?,
+    onSelectionChange: (EditorTabState, TextRange) -> Unit,
     onJumpConsumed: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -644,20 +650,27 @@ private fun EditorCodeSurface(
     val density = LocalDensity.current
 
     var textFieldValue by remember(activeTab.relativePath) {
-        val initialOffset = (
-            (if (cursorJumpTick > 0) cursorJumpOffset else null)
-                ?: computeLineStartOffset(activeTab.content, activeTab.cursorLine)
-            ).coerceIn(0, activeTab.content.length)
-        mutableStateOf(
-            TextFieldValue(
-                text = activeTab.content,
-                selection = TextRange(initialOffset),
-            ),
-        )
+        val length = activeTab.content.length
+        val selection = when {
+            cursorJumpTick > 0 && cursorJumpOffset != null -> TextRange(cursorJumpOffset.coerceIn(0, length))
+            initialSelection != null -> TextRange(
+                initialSelection.start.coerceIn(0, length),
+                initialSelection.end.coerceIn(0, length),
+            )
+            else -> TextRange(computeLineStartOffset(activeTab.content, activeTab.cursorLine))
+        }
+        mutableStateOf(TextFieldValue(text = activeTab.content, selection = selection))
     }
 
     val effectiveValue = if (textFieldValue.text == activeTab.content) {
         textFieldValue
+    } else if (!activeTab.isDirty && !activeTab.canUndo && !activeTab.canRedo) {
+        // Reload replaced the buffer and cleared its history. The old selection
+        // may still be in bounds but point at unrelated text.
+        TextFieldValue(
+            text = activeTab.content,
+            selection = TextRange(computeLineStartOffset(activeTab.content, activeTab.cursorLine)),
+        )
     } else {
         val clampedStart = textFieldValue.selection.start.coerceIn(0, activeTab.content.length)
         val clampedEnd = textFieldValue.selection.end.coerceIn(0, activeTab.content.length)
@@ -671,6 +684,7 @@ private fun EditorCodeSurface(
         if (textFieldValue.text != activeTab.content) {
             textFieldValue = effectiveValue
         }
+        onSelectionChange(activeTab, effectiveValue.selection)
     }
 
     LaunchedEffect(activeTab.relativePath, cursorJumpTick) {

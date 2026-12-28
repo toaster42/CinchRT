@@ -4,13 +4,17 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -101,6 +105,134 @@ class WorkspaceViewModelEditorTest {
     @After
     fun tearDown() {
         viewModelStore.clear()
+    }
+
+    @Test
+    fun mountedReloadDropsSelectionBeforeResize() {
+        val uri = "content://com.android.externalstorage.documents/tree/primary%3AReload"
+        val root = InMemorySafNode("Reload", isDir = true)
+        val file = root.addChildFile("Main.kt", "abc\ndefghi")
+        safRootProvider.roots[uri] = root
+        viewModel.openSafFolder(uri, "Reload")
+        awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Main.kt" } }
+        viewModel.openFileInEditor("Main.kt")
+        awaitCondition { viewModel.uiState.value.editorState.activeTabPath == "Main.kt" }
+        val expanded = mutableStateOf(true)
+        composeRule.setContent {
+            CinchRtTheme { WorkspaceScreen(viewModel, isExpanded = expanded.value) }
+        }
+        val field = composeRule.onNodeWithTag("editor_text_field")
+        for (replacement in listOf("abc\nnew material", "abc\nx")) {
+            field.performClick().performTextInputSelection(TextRange(5, 8))
+            assertEquals(TextRange(5, 8), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            file.openOutputStreamForOverwrite()!!.use { it.write(replacement.toByteArray()) }
+            composeRule.runOnIdle { viewModel.reloadActiveEditorFile() }
+            awaitCondition { viewModel.uiState.value.editorState.activeTab?.content == replacement }
+            field.assertTextContains(replacement)
+            assertEquals(TextRange(4), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            composeRule.runOnIdle { expanded.value = !expanded.value }
+            assertEquals(TextRange(4), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        }
+        field.performTextInput("X")
+        composeRule.waitForIdle()
+        assertEquals("abc\nXx", viewModel.uiState.value.editorState.activeTab?.content)
+    }
+
+    @Test
+    fun resizeDoesNotReplayJumpOrTransferSelectionToReopenedFiles() {
+        val uri = "content://com.android.externalstorage.documents/tree/primary%3AEditor"
+        val expanded = mutableStateOf(true)
+        val mounted = mutableStateOf(true)
+        fun openWorkspace(name: String): InMemorySafNode {
+            val root = InMemorySafNode(name, isDir = true)
+            val file = root.addChildFile("Main.kt", "abc\ndefghi")
+            safRootProvider.roots[uri + name] = root
+            viewModel.openSafFolder(uri + name, name)
+            awaitCondition {
+                viewModel.uiState.value.editorState.activeTab == null &&
+                    viewModel.uiState.value.files.any { it.relativePath == "Main.kt" }
+            }
+            viewModel.openFileInEditor("Main.kt")
+            awaitCondition { viewModel.uiState.value.editorState.activeTabPath == "Main.kt" }
+            return file
+        }
+        openWorkspace("First")
+        composeRule.setContent {
+            CinchRtTheme { if (mounted.value) WorkspaceScreen(viewModel, isExpanded = expanded.value) }
+        }
+        val field = composeRule.onNodeWithTag("editor_text_field")
+        fun selection() = field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+        field.performClick().performTextInputSelection(TextRange(7))
+        composeRule.runOnIdle { viewModel.goToLineInEditor(1) }
+        composeRule.waitForIdle()
+        assertEquals(TextRange.Zero, selection())
+        assertNull(viewModel.uiState.value.editorJumpOffset)
+        field.performTextInputSelection(TextRange(6))
+        for (wide in listOf(false, true)) {
+            composeRule.runOnIdle { expanded.value = wide }
+            assertEquals(TextRange(6), selection())
+        }
+        assertFalse(requireNotNull(viewModel.uiState.value.editorState.activeTab).canUndo)
+        composeRule.runOnIdle { viewModel.requestCloseEditorTab("Main.kt") }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { viewModel.openFileInEditor("Main.kt") }
+        awaitCondition { viewModel.uiState.value.editorState.activeTabPath == "Main.kt" }
+        assertEquals(TextRange.Zero, selection())
+        field.performClick().performTextInputSelection(TextRange(7))
+        val replacement = openWorkspace("Second")
+        assertEquals(TextRange.Zero, selection())
+
+        // The buffer can change while the old field is unmounted during recreation.
+        field.performClick().performTextInputSelection(TextRange(7))
+        composeRule.runOnIdle { mounted.value = false }
+        composeRule.waitForIdle()
+        replacement.openOutputStreamForOverwrite()!!.use { it.write("abc\nx".toByteArray()) }
+        composeRule.runOnIdle { viewModel.reloadActiveEditorFile() }
+        awaitCondition { viewModel.uiState.value.editorState.activeTab?.content == "abc\nx" }
+        composeRule.runOnIdle { mounted.value = true }
+        assertEquals(TextRange(4), selection())
+    }
+
+    @Test
+    fun resizeRetainsMidLineCaret() = checkResize(TextRange(7), false, "defXghi!")
+
+    @Test
+    fun resizeRetainsSelection() = checkResize(TextRange(5, 8), true, "dXhi!")
+
+    @Test
+    fun resizeRetainsReverseSelection() = checkResize(TextRange(8, 5), true, "dXhi!")
+
+    private fun checkResize(selection: TextRange, initialExpanded: Boolean, expected: String) {
+        val uri = "content://com.android.externalstorage.documents/tree/primary%3AResize"
+        val root = InMemorySafNode("Resize", isDir = true)
+        val file = root.addChildFile("Main.kt", "abc\ndefghi")
+        safRootProvider.roots[uri] = root
+        viewModel.openSafFolder(uri, "Resize")
+        awaitCondition { viewModel.uiState.value.files.any { it.relativePath == "Main.kt" } }
+        viewModel.openFileInEditor("Main.kt")
+        awaitCondition { viewModel.uiState.value.editorState.activeTabPath == "Main.kt" }
+        val expanded = mutableStateOf(initialExpanded)
+        composeRule.setContent {
+            CinchRtTheme { WorkspaceScreen(viewModel, isExpanded = expanded.value) }
+        }
+        val field = composeRule.onNodeWithTag("editor_text_field")
+        field.performClick().performTextInputSelection(TextRange(10))
+        field.performTextInput("!")
+        field.performSemanticsAction(SemanticsActions.SetSelection) { it(selection.start, selection.end, false) }
+        for (wide in listOf(initialExpanded, !initialExpanded, initialExpanded)) {
+            composeRule.runOnIdle { expanded.value = wide }
+            composeRule.onNodeWithTag(if (wide) "workspace_expanded_layout" else "workspace_compact_layout")
+                .assertExists()
+            assertEquals(selection, field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+            val tab = requireNotNull(viewModel.uiState.value.editorState.activeTab)
+            assertEquals("Main.kt", tab.relativePath)
+            assertEquals("abc\ndefghi!", tab.content)
+            assertTrue(tab.isDirty)
+        }
+        field.performTextInput("X")
+        composeRule.waitForIdle()
+        assertEquals("abc\n$expected", viewModel.uiState.value.editorState.activeTab?.content)
+        assertEquals("abc\ndefghi", file.openInputStream()?.bufferedReader()?.use { it.readText() })
     }
 
     @Test

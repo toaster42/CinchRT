@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -643,42 +644,46 @@ private fun InspectorTabBody(
             onSearch = viewModel::searchWorkspace,
         )
 
-        WorkspaceInspectorTab.EDITOR -> CodeEditorPane(
-            editorState = uiState.editorState,
-            onSelectTab = viewModel::selectEditorTab,
-            onRequestCloseTab = viewModel::requestCloseEditorTab,
-            onContentChange = viewModel::updateEditorContent,
-            onCursorLineChange = viewModel::updateEditorCursorLine,
-            onSave = viewModel::saveActiveEditorFile,
-            onUndo = viewModel::undoEditor,
-            onRedo = viewModel::redoEditor,
-            onToggleFind = { viewModel.toggleEditorFind() },
-            onFindQueryChange = { query -> viewModel.updateEditorFindQuery(query) },
-            onFindMatchCaseChange = { matchCase ->
-                viewModel.updateEditorFindQuery(uiState.editorState.findState.query, matchCase)
-            },
-            onReplacementChange = viewModel::updateEditorReplacement,
-            onFindNext = viewModel::findNextInEditor,
-            onFindPrevious = viewModel::findPreviousInEditor,
-            onReplaceCurrent = viewModel::replaceCurrentInEditor,
-            onReplaceAll = viewModel::replaceAllInEditor,
-            onGoToLine = viewModel::goToLineInEditor,
-            onReload = viewModel::reloadActiveEditorFile,
-            onAskChat = {
-                viewModel.buildAskChatPromptForActiveTab()?.let { prompt ->
-                    onAskChatFromEditor?.invoke(prompt)
-                }
-            },
-            onNewFileClick = onNewFileClick,
-            onConfirmDiscardClose = viewModel::confirmDiscardCloseEditorTab,
-            onCancelDiscardClose = viewModel::cancelCloseEditorTab,
-            isCompactEmbedded = !isExpanded,
-            cursorJumpOffset = uiState.editorJumpOffset,
-            cursorJumpTick = uiState.editorJumpTick,
-            cursorJumpTabPath = uiState.editorJumpTabPath,
-            onConsumeCursorJump = viewModel::consumeEditorCursorJump,
-            modifier = modifier,
-        )
+        WorkspaceInspectorTab.EDITOR -> key(uiState.activeWorkspace?.id) {
+            CodeEditorPane(
+                editorState = uiState.editorState,
+                onSelectTab = viewModel::selectEditorTab,
+                onRequestCloseTab = viewModel::requestCloseEditorTab,
+                onContentChange = viewModel::updateEditorContent,
+                onCursorLineChange = viewModel::updateEditorCursorLine,
+                onSave = viewModel::saveActiveEditorFile,
+                onUndo = viewModel::undoEditor,
+                onRedo = viewModel::redoEditor,
+                onToggleFind = { viewModel.toggleEditorFind() },
+                onFindQueryChange = { query -> viewModel.updateEditorFindQuery(query) },
+                onFindMatchCaseChange = { matchCase ->
+                    viewModel.updateEditorFindQuery(uiState.editorState.findState.query, matchCase)
+                },
+                onReplacementChange = viewModel::updateEditorReplacement,
+                onFindNext = viewModel::findNextInEditor,
+                onFindPrevious = viewModel::findPreviousInEditor,
+                onReplaceCurrent = viewModel::replaceCurrentInEditor,
+                onReplaceAll = viewModel::replaceAllInEditor,
+                onGoToLine = viewModel::goToLineInEditor,
+                onReload = viewModel::reloadActiveEditorFile,
+                onAskChat = {
+                    viewModel.buildAskChatPromptForActiveTab()?.let { prompt ->
+                        onAskChatFromEditor?.invoke(prompt)
+                    }
+                },
+                onNewFileClick = onNewFileClick,
+                onConfirmDiscardClose = viewModel::confirmDiscardCloseEditorTab,
+                onCancelDiscardClose = viewModel::cancelCloseEditorTab,
+                isCompactEmbedded = !isExpanded,
+                cursorJumpOffset = uiState.editorJumpOffset,
+                cursorJumpTick = uiState.editorJumpTick,
+                cursorJumpTabPath = uiState.editorJumpTabPath,
+                onConsumeCursorJump = viewModel::consumeEditorCursorJump,
+                initialSelection = uiState.editorState.activeTab?.let(viewModel::selectionFor),
+                onSelectionChange = viewModel::rememberSelection,
+                modifier = modifier,
+            )
+        }
 
         WorkspaceInspectorTab.PATCH_TOOL -> PatchToolPanel(
             uiState = uiState,
